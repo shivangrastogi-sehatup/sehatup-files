@@ -2,11 +2,13 @@
 <html class="js" lang="{{ request.locale.iso_code }}">
   <head>
     {%- if content_for_header contains 'tapita-seo-script-tags' -%}{%- include 'tapita-seo-schema' -%}{%- endif -%}
-    {% if template contains 'search' or template contains 'cart' %}
+    {%- if product.tags contains 'sample-hidden' -%}
       <meta name="robots" content="noindex, nofollow">
-    {% else %}
+    {%- elsif template contains 'search' or template contains 'cart' -%}
+      <meta name="robots" content="noindex, nofollow">
+    {%- else -%}
       <meta name="robots" content="index, follow">
-    {% endif %}
+    {%- endif -%}
     <meta charset="utf-8">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
 

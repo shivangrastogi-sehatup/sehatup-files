@@ -41,7 +41,7 @@
     <main id="MainContent" role="main">
       {{ content_for_layout }}
     </main>
-    {%- unless template.suffix == 'landing-thanks' -%}{% sections 'landing-footer-group' %}{%- endunless -%}
+    {%- unless template.suffix == 'landing-thanks' or template.suffix == 'landing-ashwagandha-sample' or template.suffix == 'landing-discount-flow' -%}{% sections 'landing-footer-group' %}{%- endunless -%}
     <script src="{{ 'landing.js' | asset_url }}" defer></script>
   </body>
 </html>

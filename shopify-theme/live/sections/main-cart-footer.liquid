@@ -124,19 +124,59 @@
 {% endfor %}
 {% endif %}
 
+{%- assign has_trial_pack = false -%}
+{%- for item in cart.items -%}
+  {%- if item.variant.id == 59055069626671 -%}{%- assign has_trial_pack = true -%}{%- endif -%}
+{%- endfor -%}
+{%- assign trial_delivery = 0 -%}
+{%- if has_trial_pack -%}{%- assign trial_delivery = 2500 -%}{%- endif -%}
+
+{%- if has_trial_pack -%}
+<div class="summary-row delivery">
+  <span>Trial pack delivery<small>Prepaid orders only</small></span>
+  <span>{{ trial_delivery | money }}</span>
+</div>
+{%- endif -%}
+
 <div class="summary-divider"></div>
 
 <div class="summary-row final">
-  <span>Total Payable</span>
-  <span>{{ cart.total_price | money }}</span>
+  <span>Total</span>
+  <span>{{ cart.total_price | plus: trial_delivery | money }}</span>
 </div>
 
-<div class="summary-savings">
-🎉 You saved {{ cart_mrp_total | minus: cart.total_price | money }}
+{%- assign saved_amount = cart_mrp_total | minus: cart.total_price -%}
+{%- if saved_amount > 0 -%}
+<div class="summary-savings">You saved {{ saved_amount | money }}</div>
+{%- endif -%}
+
+{%- unless has_trial_pack -%}
+<div class="cart-payment-note">
+  <p>Prepaid orders: no delivery charge.</p>
+  <p>Cash on delivery (partial payment): ₹150 extra.</p>
 </div>
+{%- endunless -%}
 
 </div>
 
+
+              </div>
+            {%- else -%}
+              <div class="cart__ctas" {{ block.shopify_attributes }}>
+                <div class="shiprocket-headless" data-type="cart"></div>
+                <button
+                  type="submit"
+                  id="checkout"
+                  class="cart__checkout-button button"
+                  name="checkout"
+                  {% if cart == empty %}
+                    disabled
+                  {% endif %}
+                  form="cart"
+                >
+                  {{ 'sections.cart.checkout' | t }}
+                </button>
+                <a href="{{ routes.all_products_collection_url }}" class="cart__continue-link">{{ 'general.continue_shopping' | t }}</a>
                 <small class="tax-note caption-large rte">
                   {%- if cart.duties_included and cart.taxes_included -%}
                     {%- if shop.shipping_policy.body == blank -%}
@@ -176,22 +216,6 @@
                     {%- endif -%}
                   {%- endif -%}
                 </small>
-              </div>
-            {%- else -%}
-              <div class="cart__ctas" {{ block.shopify_attributes }}>
-                <div class="shiprocket-headless" data-type="cart"></div>
-                <button
-                  type="submit"
-                  id="checkout"
-                  class="cart__checkout-button button"
-                  name="checkout"
-                  {% if cart == empty %}
-                    disabled
-                  {% endif %}
-                  form="cart"
-                >
-                  {{ 'sections.cart.checkout' | t }}
-                </button>
               </div>
 
               {%- if additional_checkout_buttons -%}

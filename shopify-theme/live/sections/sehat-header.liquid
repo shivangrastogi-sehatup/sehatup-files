@@ -642,6 +642,7 @@
         '&resources[type]=product&resources[limit]=6&resources[options][unavailable_products]=last';
       fetch(url, ctrl ? { signal: ctrl.signal } : {}).then(function (r) { return r.json(); }).then(function (data) {
         var list = (data.resources && data.resources.results && data.resources.results.products) || [];
+        list = list.filter(function (p) { return (p.tags || []).indexOf('sample-hidden') === -1; });
         if (!list.length) { sRes.innerHTML = '<p class="sh__res-none">No products found for \u201c' + esc(q) + '\u201d. Try period, weight or stamina.</p>'; return; }
         var all = '<a class="sh__res-all" href="' + sBox.querySelector('form').getAttribute('action') + '?q=' + encodeURIComponent(q) + '">See all results for \u201c' + esc(q) + '\u201d</a>';
         sRes.innerHTML = '<ul>' + list.map(function (p) {

@@ -1,0 +1,16 @@
+{
+  "layout": "landing",
+  "sections": {
+    "landing": {
+      "type": "landing-simple-video",
+      "settings": {
+        "title": "Watch this first",
+        "subtitle": "",
+        "button_text": "Get started",
+        "button_link": "",
+        "button_color": "#B41A3C"
+      }
+    }
+  },
+  "order": ["landing"]
+}

@@ -1,0 +1,39 @@
+/*
+ * ------------------------------------------------------------
+ * IMPORTANT: The contents of this file are auto-generated.
+ *
+ * This file may be updated by the Shopify admin theme editor
+ * or related systems. Please exercise caution as any changes
+ * made to this file may be overwritten.
+ * ------------------------------------------------------------
+ */
+{
+  "layout": "landing",
+  "sections": {
+    "flow": {
+      "type": "landing-ashwagandha-sample",
+      "settings": {
+        "campaign": "video_landing_test",
+        "video": "shopify://files/videos/pcod video.mp4",
+        "popup_at": 10,
+        "show_banner": true,
+        "banner_text": "Get Your Sample Pack",
+        "banner_color": "#b41a3c",
+        "popup_title": "Avail your pack",
+        "popup_text": "Your Ashwagandha trial pack is ready.",
+        "logo": "shopify://shop_images/New_Logo_Red_and_Black_with_tagline.webp",
+        "cta_title": "Stay connected with sehatUP",
+        "claim_label": "Avail Now",
+        "claim_link": "https://www.sehatup.com/cart/59055069626671:1?storefront=true",
+        "website_link": "https://www.sehatup.com",
+        "youtube": "https://www.youtube.com/@sehatupofficial",
+        "instagram": "https://www.instagram.com/sehatupofficial",
+        "linkedin": "https://www.linkedin.com/company/sehatup",
+        "button_color": "#b41a3c"
+      }
+    }
+  },
+  "order": [
+    "flow"
+  ]
+}

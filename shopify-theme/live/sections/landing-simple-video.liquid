@@ -1,0 +1,86 @@
+{%- comment -%}
+  Simple landing page: one video with full player controls, a heading, a short line and one button.
+  Mobile: single column, video first. Laptop and up: video on the left, text on the right.
+  Mobile popup (claim offer after X seconds) is NOT here yet; add it later.
+{%- endcomment -%}
+
+<style>
+  #lsv-{{ section.id }} {
+    background: #fff;
+    color: #1d1d1d;
+    font-family: 'Montserrat', sans-serif;
+    padding: 24px 16px 48px;
+  }
+  #lsv-{{ section.id }} * { box-sizing: border-box; }
+  #lsv-{{ section.id }} .lsv__inner { max-width: 1160px; margin: 0 auto; display: grid; gap: 24px; align-items: center; }
+  #lsv-{{ section.id }} .lsv__video {
+    width: 100%; border-radius: 16px; overflow: hidden; background: #000;
+    aspect-ratio: 9 / 16; max-height: 78vh; margin: 0 auto;
+  }
+  #lsv-{{ section.id }} .lsv__video video,
+  #lsv-{{ section.id }} .lsv__video iframe { display: block; width: 100%; height: 100%; object-fit: contain; border: 0; }
+  #lsv-{{ section.id }} .lsv__text { text-align: center; }
+  #lsv-{{ section.id }} .lsv__title { margin: 0; font: 800 26px/1.2 'Montserrat', sans-serif; letter-spacing: -.01em; }
+  #lsv-{{ section.id }} .lsv__sub { margin: 12px auto 0; max-width: 34em; font: 500 15px/1.6 'Montserrat', sans-serif; color: #555; }
+  #lsv-{{ section.id }} .lsv__btn {
+    display: inline-block; margin-top: 20px; padding: 15px 28px; border-radius: 999px;
+    background: {{ section.settings.button_color }}; color: #fff; text-decoration: none;
+    font: 700 15px/1 'Montserrat', sans-serif;
+  }
+  #lsv-{{ section.id }} .lsv__btn:focus-visible { outline: 2px solid #1d1d1d; outline-offset: 3px; }
+
+  @media (min-width: 900px) {
+    #lsv-{{ section.id }} { padding: 56px 40px 72px; }
+    #lsv-{{ section.id }} .lsv__inner { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 56px; }
+    #lsv-{{ section.id }} .lsv__video { aspect-ratio: 16 / 9; max-height: none; margin: 0; }
+    #lsv-{{ section.id }} .lsv__text { text-align: left; }
+    #lsv-{{ section.id }} .lsv__title { font-size: 40px; }
+    #lsv-{{ section.id }} .lsv__sub { margin-left: 0; font-size: 17px; }
+  }
+</style>
+
+<section id="lsv-{{ section.id }}">
+  <div class="lsv__inner">
+    <div class="lsv__video">
+      {%- if section.settings.video != blank -%}
+        {{ section.settings.video | video_tag: controls: true, playsinline: true, preload: 'metadata', poster: section.settings.video_poster }}
+      {%- elsif section.settings.video_url != blank -%}
+        {{ section.settings.video_url | video_tag: controls: true, playsinline: true, preload: 'metadata' }}
+      {%- endif -%}
+    </div>
+
+    <div class="lsv__text">
+      {%- if section.settings.title != blank -%}
+        <h1 class="lsv__title">{{ section.settings.title }}</h1>
+      {%- endif -%}
+      {%- if section.settings.subtitle != blank -%}
+        <p class="lsv__sub">{{ section.settings.subtitle }}</p>
+      {%- endif -%}
+      {%- if section.settings.button_text != blank -%}
+        <a class="lsv__btn" href="{{ section.settings.button_link | default: '#' }}">{{ section.settings.button_text }}</a>
+      {%- endif -%}
+    </div>
+  </div>
+</section>
+
+{% schema %}
+{
+  "name": "Simple video landing",
+  "tag": "section",
+  "class": "section-landing-simple-video",
+  "settings": [
+    { "type": "header", "content": "Video" },
+    { "type": "video", "id": "video", "label": "Video file (Shopify-hosted)" },
+    { "type": "image_picker", "id": "video_poster", "label": "Video cover image (optional)" },
+    { "type": "video_url", "id": "video_url", "label": "Or video link (YouTube or Vimeo)", "accept": ["youtube", "vimeo"] },
+    { "type": "header", "content": "Text" },
+    { "type": "text", "id": "title", "label": "Heading", "default": "Watch this first" },
+    { "type": "text", "id": "subtitle", "label": "Short line under the heading", "default": "" },
+    { "type": "header", "content": "Button" },
+    { "type": "text", "id": "button_text", "label": "Button text", "default": "Get started" },
+    { "type": "url", "id": "button_link", "label": "Button link" },
+    { "type": "color", "id": "button_color", "label": "Button colour", "default": "#B41A3C" }
+  ],
+  "presets": [{ "name": "Simple video landing" }]
+}
+{% endschema %}

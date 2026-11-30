@@ -166,3 +166,42 @@ Edited the fresh live pull, staged in C:\Users\Shivang\AppData\Local\Temp\claude
 - dump/work/templates/index.json, page.for-him.json, page.for-her.json, page.combos.json: hero settings rewritten to the new ids (text_style, padding_y + the kept ones); everything else in the files identical to live. Script: dump/rebuild-hero-templates.js. Originals: dump/hero-healthcare-banner.before-rebuild.liquid, dump/templates-before-rebuild/.
   Tested with `shopify theme dev` (hidden development theme 190204936495, never published) vs live: every hero element's position, size and ~55 computed styles compared on Home/For Him/For Her/Combos at 390, 820, 1280, 1920, 3840 px: no visible difference (only max-width 100%->none on .hero, the unused 1400px cap on the container below 1041px, and the wrapper text colour on the light pages, which no visible text inherits). 0 Liquid errors.
   BEFORE PUSH: re-pull the 4 templates, re-run rebuild-hero-templates.js on them (it maps old ids -> new), push section + 4 templates together.
+
+## Live theme 190038212911: simple video landing page (added 2026-11-27, NOT PUSHED)
+- sections/landing-simple-video.liquid   new section: video with full controls (schema video / YouTube-Vimeo), heading, line, button. Mobile single column, laptop two columns.
+- templates/page.landing-simple.json     new page template (assign it to a page in Shopify admin).
+TODO LATER: mobile popup. After X seconds (schema setting) a side popup "Claim offer" slides in on mobile only.
+
+## Live theme 190038212911: Google Ads add-to-cart conversion (added 2026-11-27, NOT PUSHED)
+- assets/add-to-cart-tracking.js   fires the AW-17286427346 add-to-cart conversion (value 1.0 INR) after each successful /cart/add (fetch and XHR).
+- layout/theme.liquid: add ONE line before </body> (after the existing gtag snippet):
+  <script src="{{ 'add-to-cart-tracking.js' | asset_url }}" defer="defer"></script>
+
+## Live theme 190038212911: video landing flow TEST page  PUSHED 2026-11-27 (2 files, no errors; popup slider capped at 100s)
+- sections/landing-video-flow.liquid     test flow: sticky top banner with close, full-width video with controls, popup at schema second (once, closable), video shrinks to top on end, CTAs (website, claim, YouTube, Instagram, LinkedIn). All links get utm_source=sehatup&utm_medium=landing_video&utm_campaign=<campaign>&utm_content=<place>.
+- templates/page.landing-video-flow.json  test template. Upload a test video in the section settings.
+
+## Video landing flow revision PUSHED 2026-11-27
+- sections/landing-video-flow.liquid: full-screen video, thin top strip (sticky, closable), popup at set second, shrink on end, logo + CTAs + YouTube/Instagram/LinkedIn.
+- layout/landing.liquid: footer hidden for template landing-video-flow only (other landing pages unchanged).
+- templates/page.landing-video-flow.json: footer logo added.
+
+## Video landing flow rebuild PUSHED 2026-11-27
+- sections/landing-video-flow.liquid: matches "Ashwagandha Sample Flow.dc.html" (strip, card at 10s once per session, portrait shrink, replay, CTA with Follow us on, real social logos, logo picker).
+
+
+## Discount landing page (added 2026-11-28, NOT PUSHED)
+- sections/landing-discount-flow.liquid: copy of the video flow. Buttons copy the discount code (setting discount_code, default SAVE100), then open the product page (setting claim_link). Code shown on the offer card.
+- templates/page.landing-discount-flow.json: test template. Set discount_code in admin before going live.
+
+## Pushed 2026-11-28: landing-video-flow (spacing, smaller end card, border, back card in body) and landing-discount-flow + page.landing-discount-flow.json (new)
+
+## Header search filter PUSHED 2026-11-28
+- sections/sehat-header.liquid: header dropdown (JS, search/suggest.json) now skips products tagged sample-hidden. Needed because the live header does not use predictive-search.liquid.
+
+## Cart redesign + payment note (added 2026-11-28, NOT PUSHED)
+- live/sections/main-cart-footer.liquid: "You saved" hidden at ₹0; continue shopping under Checkout; payment note (prepaid free delivery, COD partial ₹150, trial pack ₹25 prepaid only when the variant 59055069626671 is in the cart).
+- live/sections/main-cart-items.liquid: continue link removed from top; product image background, smaller image and quantity buttons, remove button right-aligned, summary box styles.
+Admin still needed: set trial pack price to ₹25, and remove the ₹50 shipping rate for it (prepaid, no delivery charge).
+
+## Trial pack pricing (2026-11-28): product stays Rs 0, sample delivery Rs 25 (replaces the Rs 25 product price and Rs 50 rate). Cart note updated and pushed.

@@ -258,6 +258,7 @@
               >
                 {%- assign skip_card_product_styles = false -%}
                 {%- for item in search.results -%}
+                {%- unless item.tags contains 'sample-hidden' -%}
                   {% assign lazy_load = false %}
                   {%- if forloop.index > 2 -%}
                     {%- assign lazy_load = true -%}
@@ -317,6 +318,7 @@
                         </div>
                     {%- endcase -%}
                   </li>
+                {%- endunless -%}
                 {%- endfor -%}
               </ul>
               {%- if paginate.pages > 1 -%}
