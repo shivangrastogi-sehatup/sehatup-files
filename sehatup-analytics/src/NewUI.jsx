@@ -3746,7 +3746,6 @@ function CreateNewPatientModal({ isOpen, onClose, onUserCreated }) {
     if (!formData.name.trim()) e.name = 'Required';
     if (!/^\d{10}$/.test(formData.phone)) e.phone = 'Enter 10-digit number';
     if (!formData.gender) e.gender = 'Required';
-    if (!formData.dob) e.dob = 'Required';
     if (isWeight) {
       if (!formData.height) e.height = 'Required';
       if (!formData.currentWeight) e.currentWeight = 'Required';
@@ -3867,7 +3866,7 @@ function CreateNewPatientModal({ isOpen, onClose, onUserCreated }) {
                   {errors.gender && <div className="np-err-msg">{errors.gender}</div>}
                 </div>
                 <div className="field">
-                  <div className="lbl">Date of birth</div>
+                  <div className="lbl">Date of birth (optional)</div>
                   <input className={`input ${errors.dob ? 'np-err-input' : ''}`} type="date" max={today}
                     value={formData.dob} onChange={e => set('dob', e.target.value)} />
                   {errors.dob && <div className="np-err-msg">{errors.dob}</div>}
@@ -4923,7 +4922,7 @@ function PrescriptionComposer({ customer, prefillOverride, onPrefillConsumed }) 
       const ageDate = new Date(ageDifMs);
       return Math.abs(ageDate.getUTCFullYear() - 1970).toString();
     }
-    return customer?.age || "";
+    return customer?.age && customer.age !== '-' ? String(customer.age) : ""; // '-' = the list's "no age" placeholder
   });
   const [numericPatientId, setNumericPatientId] = useStateD("");
   const [consultationDate, setConsultationDate] = useStateD(new Date().toISOString().split('T')[0]);
@@ -5139,9 +5138,9 @@ function PrescriptionComposer({ customer, prefillOverride, onPrefillConsumed }) 
       const ageDifMs = Date.now() - bd.getTime();
       const ageDate = new Date(ageDifMs);
       const calculatedAge = Math.abs(ageDate.getUTCFullYear() - 1970);
-      setPatientAge(calculatedAge > 0 ? calculatedAge.toString() : (customer?.age || ""));
-    } else if (customer?.age) {
-      setPatientAge(customer.age);
+      setPatientAge(calculatedAge > 0 ? calculatedAge.toString() : (customer?.age && customer.age !== '-' ? String(customer.age) : ""));
+    } else {
+      setPatientAge(customer?.age && customer.age !== '-' ? String(customer.age) : "");
     }
 
     // Gender Detection
@@ -5738,7 +5737,7 @@ function PrescriptionComposer({ customer, prefillOverride, onPrefillConsumed }) 
                   {[
                     ['Patient', patientName || '—'],
                     ['Gender', patientGender !== 'Not Selected' ? patientGender : '—'],
-                    ['Age', patientAge ? `${patientAge} yrs` : '—'],
+                    ['Age', patientAge ? `${patientAge} yrs` : 'Not disclosed'],
                     ['Consultation date', consultationDate || '—'],
                   ].map(([lbl, val]) => (
                     <div key={lbl} style={{ background: 'var(--surface-2)', borderRadius: 10, padding: '10px 13px', border: '1px solid var(--border)' }}>
@@ -14567,7 +14566,7 @@ function PrescriptionsScreen({ me }) {
                     {[
                       ['Patient', selected.patientName],
                       ['Gender', selected.patientGender],
-                      ['Age', selected.patientAge ? `${selected.patientAge} yrs` : '—'],
+                      ['Age', selected.patientAge ? `${selected.patientAge} yrs` : 'Not disclosed'],
                       ['Phone', selected.phone || '—'],
                       ['Consultation', fmtDate(selected.consultationDate || selected.timestamp)],
                       ['Follow-up', selected.followUpDate ? fmtDate(selected.followUpDate) : '—'],

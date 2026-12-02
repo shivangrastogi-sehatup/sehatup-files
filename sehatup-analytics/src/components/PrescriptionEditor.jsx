@@ -454,7 +454,7 @@ const LivePreview = ({ data }) => {
                     </div>
                     <div>
                         <span style={{ fontWeight: 700, color: '#475569', textTransform: 'uppercase', fontSize: 11, letterSpacing: '0.5px', display: 'block' }}>Age / Gender</span>
-                        <span style={{ fontWeight: 700, color: '#000', fontSize: 16, letterSpacing: '-0.2px' }}>{data.patientAge || '—'} / {data.patientGender || '—'}</span>
+                        <span style={{ fontWeight: 700, color: '#000', fontSize: 16, letterSpacing: '-0.2px' }}>{data.patientAge ? `${data.patientAge} yrs` : 'Not disclosed'} / {data.patientGender || '—'}</span>
                     </div>
                     <div>
                         <span style={{ fontWeight: 700, color: '#475569', textTransform: 'uppercase', fontSize: 11, letterSpacing: '0.5px', display: 'block' }}>Date of Consultation</span>
