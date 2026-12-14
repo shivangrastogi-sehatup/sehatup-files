@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Search, Trash2, Link2, Copy, Scissors, ExternalLink, Check } from 'lucide-react';
 
 // ── config ────────────────────────────────────────────────────────────────
@@ -22,7 +22,6 @@ export default function CartLinkGenerator() {
   const [term, setTerm] = useState('');
   const [results, setResults] = useState([]);
   const [searching, setSearching] = useState(false);
-  const [adding, setAdding] = useState(null);
   const [cart, setCart] = useState([]);
 
   const [shortener, setShortener] = useState(SHORTENERS[0]);
@@ -52,9 +51,19 @@ export default function CartLinkGenerator() {
           `${PROXY_URL}/search/suggest.json?q=${encodeURIComponent(q)}&resources[type]=product&resources[limit]=8`
         );
         const data = await res.json();
-        setResults((data?.resources?.results?.products || []).map(p => ({
-          id: p.id, title: p.title, image: p.image, price: p.price, handle: p.handle,
-        })));
+        const products = data?.resources?.results?.products || [];
+        // One row per variant, so the exact pack/size can be picked.
+        const lists = await Promise.all(products.map(p =>
+          fetch(`${PROXY_URL}/products/${p.handle}.js`).then(r => r.json()).catch(() => null)
+        ));
+        setResults(products.flatMap((p, i) => (lists[i]?.variants || []).map(v => ({
+          id: v.id,
+          title: p.title,
+          variantTitle: lists[i].variants.length > 1 ? v.title : '',
+          image: v.featured_image?.src || p.image,
+          price: v.price,
+          available: v.available,
+        }))));
       } catch {
         setResults([]);
         setError('Product search failed. Check your connection and try again.');
@@ -66,47 +75,19 @@ export default function CartLinkGenerator() {
   }, [term]);
 
   // ── cart ────────────────────────────────────────────────────────────────
-  const addProduct = useCallback(async (p) => {
-    setAdding(p.id);
+  const addVariant = (v) => {
     setError('');
-    try {
-      const res = await fetch(`${PROXY_URL}/products/${p.handle}.js`);
-      const data = await res.json();
-      const variants = data.variants || [];
-      if (!variants.length) throw new Error('no variants');
+    setCart(prev => {
+      const i = prev.findIndex(x => x.variantId === v.id);
+      if (i >= 0) return prev.map((x, j) => j === i ? { ...x, qty: x.qty + 1 } : x);
+      return [...prev, { variantId: v.id, title: v.title, variantTitle: v.variantTitle, image: v.image, price: v.price, qty: 1 }];
+    });
+  };
 
-      // Prefer an in-stock variant; fall back to the first one.
-      const v = variants.find(x => x.available) || variants[0];
-
-      setCart(prev => {
-        const i = prev.findIndex(x => x.variantId === v.id);
-        if (i >= 0) {
-          const next = [...prev];
-          next[i] = { ...next[i], qty: next[i].qty + 1 };
-          return next;
-        }
-        return [...prev, {
-          variantId: v.id,
-          title: p.title,
-          variantTitle: variants.length > 1 ? v.title : '',
-          image: p.image,
-          price: v.price,
-          qty: 1,
-        }];
-      });
-      setTerm('');
-      setResults([]);
-      searchBox.current?.focus();
-    } catch {
-      setError(`Couldn't load variants for "${p.title}".`);
-    } finally {
-      setAdding(null);
-    }
-  }, []);
-
-  const setQty = (variantId, delta) => setCart(prev => prev.map(x =>
-    x.variantId === variantId ? { ...x, qty: Math.max(1, x.qty + delta) } : x
+  const setQty = (variantId, qty) => setCart(prev => prev.map(x =>
+    x.variantId === variantId ? { ...x, qty: Math.max(1, Math.min(99, Number(qty) || 1)) } : x
   ));
+  const inr = (paise) => '₹' + (paise / 100).toLocaleString('en-IN');
   const removeItem = (variantId) => setCart(prev => prev.filter(x => x.variantId !== variantId));
 
   // ── shorten ─────────────────────────────────────────────────────────────
@@ -163,24 +144,30 @@ export default function CartLinkGenerator() {
                 className="clg-input"
                 value={term}
                 onChange={e => setTerm(e.target.value)}
-                placeholder="Search a product — Shilajit, Ashwagandha…"
+                placeholder="Search a product, e.g. Shilajit, Ashwagandha"
               />
               {searching && <span className="clg-spinner" />}
             </div>
 
             {results.length > 0 && (
               <div className="clg-results">
-                {results.map(p => (
-                  <button key={p.id} className="clg-result" onClick={() => addProduct(p)} disabled={adding === p.id}>
-                    {p.image
-                      ? <img src={p.image} alt="" className="clg-thumb" />
-                      : <div className="clg-thumb ph" />}
-                    <span className="clg-rname">{p.title}</span>
-                    {adding === p.id
-                      ? <span className="clg-spinner" />
-                      : <span className="clg-rprice" dangerouslySetInnerHTML={{ __html: p.price }} />}
-                  </button>
-                ))}
+                {results.map(v => {
+                  const inCart = cart.find(x => x.variantId === v.id);
+                  return (
+                    <button key={v.id} className="clg-result" onClick={() => addVariant(v)}>
+                      {v.image
+                        ? <img src={v.image} alt="" className="clg-thumb" />
+                        : <div className="clg-thumb ph" />}
+                      <span className="clg-rname">
+                        {v.title}
+                        {v.variantTitle && <small className="clg-rvar">{v.variantTitle}</small>}
+                        {!v.available && <small className="clg-rout">Out of stock</small>}
+                      </span>
+                      {inCart && <span className="clg-rin">In cart ×{inCart.qty}</span>}
+                      <span className="clg-rprice">{inr(v.price)}</span>
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -198,12 +185,12 @@ export default function CartLinkGenerator() {
                     {x.image ? <img src={x.image} alt="" className="clg-ithumb" /> : <div className="clg-ithumb ph" />}
                     <div className="clg-iname">
                       <span>{x.title}</span>
-                      <small>{x.variantTitle ? `${x.variantTitle} · ` : ''}ID {x.variantId}</small>
+                      <small>{x.variantTitle ? `${x.variantTitle} · ` : ''}{inr(x.price)} · ID {x.variantId}</small>
                     </div>
                     <div className="clg-stepper">
-                      <button onClick={() => setQty(x.variantId, -1)} aria-label="Decrease">–</button>
-                      <span>{x.qty}</span>
-                      <button onClick={() => setQty(x.variantId, +1)} aria-label="Increase">+</button>
+                      <button onClick={() => setQty(x.variantId, x.qty - 1)} aria-label="Decrease">–</button>
+                      <input type="number" min="1" max="99" value={x.qty} onChange={e => setQty(x.variantId, e.target.value)} aria-label="Quantity" />
+                      <button onClick={() => setQty(x.variantId, x.qty + 1)} aria-label="Increase">+</button>
                     </div>
                     <button className="clg-remove" onClick={() => removeItem(x.variantId)} aria-label="Remove">
                       <Trash2 size={15} />
@@ -309,7 +296,7 @@ const CSS = `
 .clg-spinner.light{border-color:rgba(255,255,255,.4);border-top-color:#fff}
 @keyframes clg-spin{to{transform:rotate(360deg)}}
 
-.clg-results{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:20;display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow-lg);overflow:hidden;max-height:300px;overflow-y:auto}
+.clg-results{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:20;display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow-lg);overflow:hidden;max-height:380px;overflow-y:auto}
 .clg-result{display:flex;align-items:center;gap:11px;padding:8px 12px;border:none;background:none;cursor:pointer;text-align:left;border-bottom:1px solid var(--border);font:inherit}
 .clg-result:last-child{border-bottom:none}
 .clg-result:hover:not(:disabled){background:var(--accent-soft)}
@@ -332,6 +319,10 @@ const CSS = `
 .clg-stepper{display:flex;align-items:center;gap:2px;background:var(--surface-2);border:1px solid var(--border);border-radius:9px;padding:2px;flex:none}
 .clg-stepper button{width:24px;height:24px;border:none;background:none;color:var(--fg);font:inherit;font-size:15px;line-height:1;border-radius:7px;cursor:pointer;display:grid;place-items:center}
 .clg-stepper button:hover{background:var(--surface);color:var(--accent-ink)}
+.clg-stepper input{width:34px;border:none;background:none;text-align:center;font-family:'Geist Mono',ui-monospace,monospace;font-size:12.5px;font-weight:600;color:var(--fg);-moz-appearance:textfield}.clg-stepper input::-webkit-inner-spin-button{-webkit-appearance:none}
+.clg-rvar{display:block;font-size:11.5px;color:var(--muted);font-weight:500}
+.clg-rout{display:block;font-size:11px;color:#c81d2e}
+.clg-rin{font-size:11px;font-weight:600;color:var(--accent-ink);background:var(--accent-soft);border-radius:6px;padding:2px 7px;flex:none}
 .clg-stepper span{min-width:22px;text-align:center;font-family:'Geist Mono',ui-monospace,monospace;font-size:12.5px;font-weight:600;color:var(--fg)}
 .clg-remove{border:none;background:none;color:var(--muted);cursor:pointer;padding:5px;border-radius:7px;display:grid;place-items:center;flex:none}
 .clg-remove:hover{color:#c81d2e;background:rgba(200,29,46,.09)}
