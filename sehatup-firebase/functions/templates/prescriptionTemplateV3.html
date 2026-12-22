@@ -671,7 +671,7 @@
     <div class="details-section">
         <div class="patient-details-grid">
             <div><span class="label">Patient Name</span> <span class="val">{{patientName}}</span></div>
-            <div><span class="label">Age / Gender</span> <span class="val">{{patientAge}} / {{patientGender}}</span></div>
+            <div><span class="label">Age / Gender</span> <span class="val">{{#if patientAge}}{{patientAge}} yrs{{else}}Not disclosed{{/if}} / {{patientGender}}</span></div>
             <div><span class="label">Date of Consultation</span> <span class="val">{{consultationDate}}</span></div>
             <div><span class="label">Prescription ID</span> <span class="val">{{prescriptionID}}</span></div>
         </div>
@@ -786,7 +786,7 @@
         <div class="sig-item" style="{{#if (eq (len ../doctors) 1)}}flex: 0 1 auto;{{else if (eq (len ../doctors) 2)}}flex: 0 1 auto;{{else}}flex: 1;{{/if}} min-width: 0; text-align: center;">
             <div style="min-height: 55px; display: flex; justify-content: center; align-items: center; margin-bottom: 8px;">
                 {{#each this.signatures}}
-        <img src="{{this}}" class="sig-img" style="height: 28px; opacity: 0.9;">
+        <img src="{{this}}" class="sig-img" style="height: auto; width: auto; max-height: 52px; max-width: 70px; opacity: 0.9;">
                 {{/each}}
             </div>
             <div class="sig-name" style="font-size: 11px; font-weight: 900; color: #000; text-transform: uppercase;">{{this.name}}</div>

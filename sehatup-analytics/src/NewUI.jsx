@@ -4943,7 +4943,7 @@ function PrescriptionComposer({ customer, prefillOverride, onPrefillConsumed }) 
           qualification: x.qualification || x.degrees || '',
           registrationNo: x.registrationNo || x.regNo || '',
           specialization: x.specialization || x.designation || '',
-          signatures: (x.signatures || []).map(s => s.url || s), // template needs URL strings
+          signatures: (x.signatures || []).filter(s => !s.off).map(s => s.url || s), // template needs URL strings; switched-off ones skipped
           showQual: x.showQual !== false,
           showSpec: x.showSpec !== false,
           showReg: x.showReg !== false,
@@ -9204,6 +9204,739 @@ function fmtPhoneDisplay(raw) {
   return raw || '-';
 }
 
+// ── Edit order ─────────────────────────────────────────────────────────────────────────
+// Orders made by the CRM are created by the crm-order app, and Shopify admin will not
+// edit them. The app itself can, through Shopify's Order Editing API. The screen copies
+// Shopify's own Edit order page. Changes are collected locally; "Update order" stages them
+// in a Shopify edit session and shows Shopify's own numbers in a confirm popup (nothing is
+// saved yet); "Confirm" commits that session. An uncommitted session is dropped by Shopify.
+//
+// What the API allows (checked on a live order, 2026-12-02): add product / custom item,
+// change unfulfilled quantities, add / replace / remove a line discount (a fixed amount
+// comes off PER ITEM), remove the shipping line and add a new one (an existing one can't
+// be updated in place). A line holds ONE discount added in an edit: adding a second one
+// silently replaces the first. There is no order-wide discount in order editing, so the
+// "custom discount" is merged into each line's own discount as one per-item amount.
+// Discount codes (e.g. "partial pay 1000") show up on lines too, with targetSelection ALL;
+// only EXPLICIT ones are line discounts, and only those are ever shown, replaced or removed.
+const shopifyGql = async (query, variables) => {
+  const r = await fetch('/shopify-v2/graphql.json', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query, variables }),
+  });
+  const j = await r.json();
+  if (j.errors) throw new Error(Array.isArray(j.errors) ? j.errors.map(e => e.message).join('; ') : JSON.stringify(j.errors));
+  return j.data;
+};
+const throwUserErrors = (step, errs) => {
+  if (errs?.length) throw new Error(`${step}: ${errs.map(e => e.message).join('; ')}`);
+};
+const gidNum = (gid) => String(gid || '').split('/').pop();
+const fmtRs = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const amt = (set) => parseFloat(set?.shopMoney?.amount || 0);
+const inr = (n) => ({ amount: Number(n || 0).toFixed(2), currencyCode: 'INR' });
+const ORDER_EDIT_FREE_SAMPLE_TITLE = 'Ashwagandha 30 Tablets (Free sample)';
+// Per-item amount a discount takes off one unit. {type:'pct'|'amt', value}
+const perItemOff = (unit, d) => !d ? 0 : d.type === 'pct'
+  ? unit * Math.min(100, Math.max(0, Number(d.value) || 0)) / 100
+  : Math.min(unit, Math.max(0, Number(d.value) || 0));
+const discLabel = (d) => !d ? '' : d.type === 'pct' ? `${Number(d.value)}% off` : `${fmtRs(d.value)} off per item`;
+const discInput = (d) => d.type === 'pct'
+  ? { percentValue: Math.min(100, Math.max(0, Number(d.value) || 0)), description: d.reason || `${Number(d.value)}% off` }
+  : { fixedValue: inr(d.value), description: d.reason || 'Discount' };
+
+const ORDER_EDIT_QUERY = `query($q: String!) { orders(first: 1, query: $q) { edges { node {
+  id name createdAt cancelledAt displayFinancialStatus displayFulfillmentStatus paymentGatewayNames tags app { name }
+  customer { displayName } shippingAddress { city zip }
+  totalPriceSet { shopMoney { amount } } totalReceivedSet { shopMoney { amount } } totalOutstandingSet { shopMoney { amount } }
+  shippingLines(first: 5) { edges { node { title originalPriceSet { shopMoney { amount } } } } }
+  lineItems(first: 50) { edges { node {
+    id title variantTitle sku currentQuantity unfulfilledQuantity image { url } variant { id }
+    originalUnitPriceSet { shopMoney { amount } } discountedUnitPriceAfterAllDiscountsSet { shopMoney { amount } }
+    discountAllocations { allocatedAmountSet { shopMoney { amount } } discountApplication { __typename targetSelection
+      ... on ManualDiscountApplication { description value { __typename ... on PricingPercentageValue { percentage } ... on MoneyV2 { amount } } }
+      ... on DiscountCodeApplication { code } } }
+  } } }
+} } } }`;
+
+// Small Shopify-style popover body used for line discounts, the order discount and shipping.
+function OePanel({ title, children, onClose }) {
+  return (
+    <div style={{ marginTop: 8, padding: 14, border: '1px solid var(--border)', borderRadius: 10, background: 'var(--surface-2)' }}>
+      <div className="hstack-10" style={{ marginBottom: 10 }}>
+        <span className="fw6" style={{ fontSize: 13 }}>{title}</span>
+        <span className="spacer" />
+        <button type="button" className="btn sm ghost" onClick={onClose} aria-label="Close"><Icon name="x" size={14} /></button>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function OeDiscountForm({ initial, onApply, onRemove, onClose, title, amountLabel = 'per item' }) {
+  const [type, setType] = useStateO(initial?.type || 'pct');
+  const [value, setValue] = useStateO(initial?.value ?? '');
+  const [reason, setReason] = useStateO(initial?.reason || '');
+  const ok = Number(value) > 0 && (type !== 'pct' || Number(value) <= 100);
+  return (
+    <OePanel title={title} onClose={onClose}>
+      <div className="hstack-10" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <select className="input sm" value={type} onChange={e => setType(e.target.value)} aria-label="Discount type" style={{ width: 150 }}>
+          <option value="pct">Percentage</option>
+          <option value="amt">Amount ({amountLabel})</option>
+        </select>
+        <input className="input sm num" type="number" min="0" max={type === 'pct' ? 100 : undefined} value={value} onChange={e => setValue(e.target.value)}
+          placeholder={type === 'pct' ? '%' : '₹'} aria-label="Discount value" style={{ width: 90 }} />
+        <input className="input sm" value={reason} onChange={e => setReason(e.target.value)} placeholder="Reason (shown on the order)" aria-label="Discount reason" style={{ flex: '1 1 160px' }} />
+      </div>
+      <div className="hstack-8" style={{ justifyContent: 'flex-end', marginTop: 10 }}>
+        {onRemove && <button type="button" className="btn sm ghost" onClick={onRemove}>Remove discount</button>}
+        <button type="button" className="btn sm primary" disabled={!ok} onClick={() => onApply({ type, value: Number(value), reason: reason.trim() })}>Apply</button>
+      </div>
+    </OePanel>
+  );
+}
+
+function OrderEdit({ me = null }) {
+  const [orderInput, setOrderInput] = useStateO('');
+  const [order, setOrder] = useStateO(null);
+  const [awbs, setAwbs] = useStateO([]);
+  const [awbCheckFailed, setAwbCheckFailed] = useStateO(false);
+  const [loading, setLoading] = useStateO(false);
+  const [error, setError] = useStateO('');
+  const [qty, setQty] = useStateO({});          // existing line id -> new quantity
+  const [disc, setDisc] = useStateO({});        // existing line id -> new discount, or null = remove it
+  const [added, setAdded] = useStateO([]);      // new lines (product or custom)
+  const [shipping, setShipping] = useStateO(null);   // null = unchanged, else { title, price }
+  const [orderDisc, setOrderDisc] = useStateO(null); // null = none, else { type, value, reason }
+  const [reasonNote, setReasonNote] = useStateO('');
+  const [notify, setNotify] = useStateO(false);
+  const [panel, setPanel] = useStateO(null);    // which popover is open
+  const [customDraft, setCustomDraft] = useStateO({ title: '', price: '', qty: 1, taxable: true, requiresShipping: true });
+  const [preview, setPreview] = useStateO(null);
+  const [working, setWorking] = useStateO(false);
+  const [saved, setSaved] = useStateO(null);
+  const [productSearch, setProductSearch] = useStateO('');
+  const { results: searchResults, isSearching } = useProductSearch(productSearch);
+
+  const resetEdits = () => {
+    setQty({}); setDisc({}); setAdded([]); setShipping(null); setOrderDisc(null);
+    setReasonNote(''); setNotify(false); setPanel(null); setPreview(null);
+  };
+
+  const loadOrder = async (raw) => {
+    const num = String(raw || '').replace(/\D/g, '');
+    if (!num) return;
+    setLoading(true); setError(''); setOrder(null); setSaved(null); resetEdits(); setAwbs([]); setAwbCheckFailed(false);
+    try {
+      const data = await shopifyGql(ORDER_EDIT_QUERY, { q: `name:${num}` });
+      const o = data?.orders?.edges?.[0]?.node;
+      if (!o || o.name !== `#${num}`) throw new Error(`Order #${num} was not found in Shopify.`);
+      const lines = o.lineItems.edges.map(e => e.node).filter(l => l.currentQuantity > 0).map(l => {
+        const allocs = l.discountAllocations || [];
+        const isLineDisc = (a) => a.discountApplication?.targetSelection === 'EXPLICIT';
+        const manual = allocs.map(a => a.discountApplication).find(a => a?.__typename === 'ManualDiscountApplication' && a.targetSelection === 'EXPLICIT');
+        const v = manual?.value;
+        const unit = amt(l.originalUnitPriceSet);
+        return {
+          ...l,
+          unit,
+          // Line value after the line's own discount only. Order-wide discounts (codes) are
+          // kept apart as order.otherOff, which is how Shopify's edit session reports them too.
+          lineValue: unit * l.currentQuantity - allocs.filter(isLineDisc).reduce((s, a) => s + amt(a.allocatedAmountSet), 0),
+          otherOff: allocs.filter(a => !isLineDisc(a)).reduce((s, a) => s + amt(a.allocatedAmountSet), 0),
+          otherLabels: allocs.filter(a => !isLineDisc(a)).map(a => a.discountApplication?.code || a.discountApplication?.description).filter(Boolean),
+          fulfilledQty: l.currentQuantity - (l.unfulfilledQuantity ?? l.currentQuantity),
+          manualDisc: !manual ? null : v?.__typename === 'PricingPercentageValue'
+            ? { type: 'pct', value: v.percentage, reason: manual.description || '' }
+            : { type: 'amt', value: parseFloat(v?.amount || 0), reason: manual.description || '' },
+        };
+      });
+      const ship = o.shippingLines.edges.map(e => e.node);
+      setOrder({
+        ...o, lines,
+        shipTitle: ship.map(s => s.title).join(', '),
+        shipPrice: ship.reduce((s, x) => s + amt(x.originalPriceSet), 0),
+        otherOff: lines.reduce((s, l) => s + l.otherOff, 0),
+        otherLabel: [...new Set(lines.flatMap(l => l.otherLabels))].join(', '),
+      });
+      // A booked shipment means Nimbus already has the old contents and COD amount.
+      try {
+        const snap = await getDocs(query(collectionGroup(db, 'awbs'), where('orderNumber', 'in', [num, `#${num}`]), limit(5)));
+        setAwbs(snap.docs.filter(d => !d.ref.path.startsWith('shipments_test/')).map(d => d.data().awb).filter(Boolean));
+      } catch (e) {
+        console.warn('[Edit order] AWB check failed:', e.message);
+        setAwbCheckFailed(true);
+      }
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const isCrmOrder = order?.tags?.includes('Created via CRM');
+  const blockReason = !order ? null
+    : !isCrmOrder ? 'This order was not created in the CRM. Edit it in Shopify admin instead.'
+    : order.cancelledAt ? 'This order is cancelled.'
+    : awbs.length ? `A shipment is already booked (AWB ${awbs.join(', ')}). Cancel it in Nimbus first, or the courier keeps the old contents and COD amount.`
+    : null;
+  const locked = !!blockReason;
+
+  // ── Local view of the edited order (an estimate; the confirm popup shows Shopify's numbers)
+  const lineQty = (l) => (qty[l.id] ?? l.currentQuantity);
+  const lineDisc = (l) => (l.id in disc ? disc[l.id] : l.manualDisc);
+  const lineTouched = (l) => lineQty(l) !== l.currentQuantity || l.id in disc;
+  const lineTotal = (l) => lineTouched(l) ? (l.unit - perItemOff(l.unit, lineDisc(l))) * lineQty(l) : l.lineValue;
+  const addedTotal = (a) => (a.unit - perItemOff(a.unit, a.disc)) * a.qty;
+  const unfulfilled = order ? order.lines.filter(l => !(l.fulfilledQty >= l.currentQuantity)) : [];
+  const fulfilled = order ? order.lines.filter(l => l.fulfilledQty >= l.currentQuantity) : [];
+  const subtotal = order ? order.lines.reduce((s, l) => s + lineTotal(l), 0) + added.reduce((s, a) => s + addedTotal(a), 0) : 0;
+  // The custom discount can only land on lines without an order-wide code (Shopify's rule).
+  const discBase = order ? order.lines.filter(l => !(l.otherOff > 0)).reduce((s, l) => s + lineTotal(l), 0) + added.reduce((s, a) => s + addedTotal(a), 0) : 0;
+  const orderDiscAmt = !orderDisc ? 0 : orderDisc.type === 'pct' ? discBase * Math.min(100, orderDisc.value) / 100 : Math.min(discBase, orderDisc.value);
+  const shipAfter = shipping ? Number(shipping.price) || 0 : (order?.shipPrice || 0);
+  const otherOff = order?.otherOff || 0;      // existing order-wide discounts (codes), estimated as unchanged
+  const estTotal = subtotal - otherOff - orderDiscAmt + shipAfter;
+
+  const changes = !order ? [] : [
+    ...order.lines.filter(l => lineQty(l) !== l.currentQuantity).map(l => lineQty(l) === 0 ? `Removed ${l.title}` : `${l.title}: quantity ${l.currentQuantity} → ${lineQty(l)}`),
+    ...order.lines.filter(l => l.id in disc).map(l => disc[l.id] ? `${l.title}: ${discLabel(disc[l.id])}` : `${l.title}: discount removed`),
+    ...added.map(a => `Added ${a.title}${a.variantTitle ? ` (${a.variantTitle})` : ''} ×${a.qty}${a.disc ? `, ${discLabel(a.disc)}` : ''}`),
+    ...(shipping ? [`Shipping: ${order.shipTitle || 'none'} ${fmtRs(order.shipPrice)} → ${shipping.title} ${fmtRs(shipping.price)}`] : []),
+    ...(orderDisc ? [`Custom discount: ${orderDisc.type === 'pct' ? `${orderDisc.value}%` : fmtRs(orderDisc.value)}${orderDisc.reason ? ` (${orderDisc.reason})` : ''}`] : []),
+  ];
+
+  // Any edit after a review makes that review stale.
+  useEffect(() => { setPreview(null); }, [qty, disc, added, shipping, orderDisc]);
+
+  const addVariant = (variant, product, discount = null) => {
+    const variantGid = `gid://shopify/ProductVariant/${variant.id}`;
+    // Already on the order: one more of the same line, unless that line carries an order-wide
+    // code (Shopify refuses to raise its quantity), in which case it goes on as a new line.
+    const existing = unfulfilled.find(l => l.variant?.id === variantGid && !(l.otherOff > 0));
+    if (existing && !discount) {
+      setQty(q => ({ ...q, [existing.id]: lineQty(existing) + 1 }));
+    } else if (added.some(a => a.variantId === variantGid)) {
+      setAdded(list => list.map(a => a.variantId === variantGid ? { ...a, qty: a.qty + 1 } : a));
+    } else {
+      setAdded(list => [...list, {
+        key: variantGid, kind: 'variant', variantId: variantGid, title: product.title, image: product.image || null,
+        variantTitle: variant.title === 'Default Title' ? '' : variant.title,
+        unit: variant.price / 100, qty: 1, disc: discount,
+      }]);
+    }
+    setProductSearch(''); setPanel(null);
+  };
+
+  const addFreeSample = async () => {
+    setError('');
+    try {
+      const data = await shopifyGql(`{ products(first: 1, query: "title:\\"${ORDER_EDIT_FREE_SAMPLE_TITLE}\\"") { edges { node { title featuredImage { url } variants(first: 1) { edges { node { id title price } } } } } } }`);
+      const p = data?.products?.edges?.[0]?.node;
+      const v = p?.variants?.edges?.[0]?.node;
+      if (!v) throw new Error(`"${ORDER_EDIT_FREE_SAMPLE_TITLE}" was not found in Shopify.`);
+      addVariant({ id: gidNum(v.id), title: v.title, price: Math.round(parseFloat(v.price) * 100) }, { title: p.title, image: p.featuredImage?.url }, { type: 'pct', value: 100, reason: 'Free Sample' });
+    } catch (e) { setError(e.message); }
+  };
+
+  const addCustomItem = () => {
+    const d = customDraft;
+    setAdded(list => [...list, {
+      key: `custom-${Date.now()}`, kind: 'custom', title: d.title.trim(), variantTitle: '', image: null,
+      unit: Number(d.price) || 0, qty: Math.max(1, Number(d.qty) || 1), disc: null,
+      taxable: d.taxable, requiresShipping: d.requiresShipping,
+    }]);
+    setCustomDraft({ title: '', price: '', qty: 1, taxable: true, requiresShipping: true });
+    setPanel(null);
+  };
+
+  // Stage every change in a fresh Shopify edit session and read back Shopify's own numbers.
+  const review = async () => {
+    setWorking(true); setError('');
+    let calcId = null;
+    try {
+      const calcLine = 'id quantity editableSubtotalSet { shopMoney { amount } } calculatedDiscountAllocations { discountApplication { __typename id targetSelection } }';
+      const lineDiscApps = (node) => (node?.calculatedDiscountAllocations || []).map(a => a.discountApplication)
+        .filter(a => a.__typename === 'CalculatedManualDiscountApplication' && a.targetSelection === 'EXPLICIT');
+      const removeLineDiscs = async (node, label) => {
+        for (const app of lineDiscApps(node)) {
+          const r = await shopifyGql(`mutation($id: ID!, $d: ID!) { orderEditRemoveDiscount(id: $id, discountApplicationId: $d) { userErrors { message } } }`, { id: calcId, d: app.id });
+          throwUserErrors(`Remove discount on ${label}`, r.orderEditRemoveDiscount.userErrors);
+        }
+      };
+      const b = await shopifyGql(`mutation($id: ID!) { orderEditBegin(id: $id) { calculatedOrder { id
+        lineItems(first: 50) { edges { node { id calculatedDiscountAllocations { discountApplication { __typename id targetSelection } } } } }
+        shippingLines { id stagedStatus }
+      } userErrors { message } } }`, { id: order.id });
+      throwUserErrors('Start edit', b.orderEditBegin.userErrors);
+      const calc = b.orderEditBegin.calculatedOrder;
+      calcId = calc.id;
+      const calcLines = calc.lineItems.edges.map(e => e.node);
+      const readCalc = async () => (await shopifyGql(`query($id: ID!) { node(id: $id) { ... on CalculatedOrder {
+        lineItems(first: 50) { edges { node { ${calcLine} title variantTitle originalUnitPriceSet { shopMoney { amount } } } } }
+        addedLineItems(first: 50) { edges { node { ${calcLine} title variantTitle originalUnitPriceSet { shopMoney { amount } } } } }
+        shippingLines { title stagedStatus price { shopMoney { amount } } }
+        subtotalPriceSet { shopMoney { amount } } totalPriceSet { shopMoney { amount } } totalOutstandingSet { shopMoney { amount } }
+      } } }`, { id: calcId })).node;
+
+      const c0 = await readCalc();     // Shopify's own "before", same basis as "after"
+      const beforeById = Object.fromEntries(c0.lineItems.edges.map(({ node: n }) => [gidNum(n.id), { qty: n.quantity, net: amt(n.editableSubtotalSet) }]));
+      const M_ADD_DISC = `mutation($id: ID!, $li: ID!, $d: OrderEditAppliedDiscountInput!) { orderEditAddLineItemDiscount(id: $id, lineItemId: $li, discount: $d) { userErrors { message } } }`;
+
+      for (const l of order.lines) {
+        const li = `gid://shopify/CalculatedLineItem/${gidNum(l.id)}`;
+        if (lineQty(l) !== l.currentQuantity) {
+          const r = await shopifyGql(`mutation($id: ID!, $li: ID!, $q: Int!) { orderEditSetQuantity(id: $id, lineItemId: $li, quantity: $q, restock: true) { userErrors { message } } }`,
+            { id: calcId, li, q: lineQty(l) });
+          throwUserErrors(`Change ${l.title}`, r.orderEditSetQuantity.userErrors);
+        }
+        if (l.id in disc && lineQty(l) > 0) {
+          await removeLineDiscs(calcLines.find(c => gidNum(c.id) === gidNum(l.id)), l.title);
+          if (disc[l.id]) {
+            const r = await shopifyGql(M_ADD_DISC, { id: calcId, li, d: discInput(disc[l.id]) });
+            throwUserErrors(`Discount on ${l.title}`, r.orderEditAddLineItemDiscount.userErrors);
+          }
+        }
+      }
+
+      for (const a of added) {
+        let lineId;
+        if (a.kind === 'custom') {
+          const r = await shopifyGql(`mutation($id: ID!, $t: String!, $p: MoneyInput!, $q: Int!, $tax: Boolean, $ship: Boolean) { orderEditAddCustomItem(id: $id, title: $t, price: $p, quantity: $q, taxable: $tax, requiresShipping: $ship) { calculatedLineItem { id } userErrors { message } } }`,
+            { id: calcId, t: a.title, p: inr(a.unit), q: a.qty, tax: a.taxable, ship: a.requiresShipping });
+          throwUserErrors(`Add ${a.title}`, r.orderEditAddCustomItem.userErrors);
+          lineId = r.orderEditAddCustomItem.calculatedLineItem.id;
+        } else {
+          const r = await shopifyGql(`mutation($id: ID!, $v: ID!, $q: Int!) { orderEditAddVariant(id: $id, variantId: $v, quantity: $q, allowDuplicates: true) { calculatedLineItem { id } userErrors { message } } }`,
+            { id: calcId, v: a.variantId, q: a.qty });
+          throwUserErrors(`Add ${a.title}`, r.orderEditAddVariant.userErrors);
+          lineId = r.orderEditAddVariant.calculatedLineItem.id;
+        }
+        if (a.disc) {
+          const r = await shopifyGql(M_ADD_DISC, { id: calcId, li: lineId, d: discInput(a.disc) });
+          throwUserErrors(`Discount on ${a.title}`, r.orderEditAddLineItemDiscount.userErrors);
+        }
+      }
+
+      if (shipping) {
+        for (const s of (calc.shippingLines || []).filter(s => s.stagedStatus !== 'REMOVED')) {
+          const r = await shopifyGql(`mutation($id: ID!, $s: ID!) { orderEditRemoveShippingLine(id: $id, shippingLineId: $s) { userErrors { message } } }`, { id: calcId, s: s.id });
+          throwUserErrors('Remove old shipping', r.orderEditRemoveShippingLine.userErrors);
+        }
+        const r = await shopifyGql(`mutation($id: ID!, $s: OrderEditAddShippingLineInput!) { orderEditAddShippingLine(id: $id, shippingLine: $s) { userErrors { message } } }`,
+          { id: calcId, s: { title: shipping.title || 'Shipping', price: inr(shipping.price) } });
+        throwUserErrors('Add shipping', r.orderEditAddShippingLine.userErrors);
+      }
+
+      // Custom discount: no order-wide discount exists in order editing, and a line keeps only
+      // one edit discount, so each line gets ONE per-item discount = its own discount + its
+      // share of the custom discount (split by line value). Rounded to the paisa per item, so
+      // the total can differ by a few paise. Lines already at Rs 0 get no share, and neither do
+      // lines covered by an order-wide code: Shopify refuses any extra discount on those.
+      if (orderDisc) {
+        const c1 = await readCalc();
+        const hasCode = (n) => (n.calculatedDiscountAllocations || []).some(a => a.discountApplication.targetSelection !== 'EXPLICIT');
+        const live = [...c1.lineItems.edges, ...c1.addedLineItems.edges].map(e => e.node)
+          .filter(n => n.quantity > 0 && amt(n.editableSubtotalSet) > 0 && !hasCode(n));
+        if (!live.length) throw new Error('The custom discount has nowhere to go: every item is either free or covered by the order discount code, and Shopify allows no extra discount on those.');
+        const base = live.reduce((s, n) => s + amt(n.editableSubtotalSet), 0);
+        const pool = orderDisc.type === 'pct' ? base * Math.min(100, orderDisc.value) / 100 : Math.min(orderDisc.value, base);
+        const tag = `Custom discount${orderDisc.reason ? `: ${orderDisc.reason}` : ''}`;
+        for (const n of live) {
+          const lineVal = amt(n.editableSubtotalSet);
+          const ownOff = amt(n.originalUnitPriceSet) * n.quantity - lineVal;   // the line's own discount, in rupees
+          const perItem = Math.round((ownOff + pool * lineVal / base) / n.quantity * 100) / 100;
+          const own = order.lines.find(l => gidNum(l.id) === gidNum(n.id));
+          const ownD = own ? lineDisc(own) : added.find(a => a.title === n.title)?.disc;
+          await removeLineDiscs(n, n.title);
+          const r = await shopifyGql(M_ADD_DISC, { id: calcId, li: n.id, d: { fixedValue: inr(perItem), description: [ownOff > 0.005 && ownD && (ownD.reason || discLabel(ownD)), tag].filter(Boolean).join(' + ') } });
+          throwUserErrors(`Custom discount on ${n.title}`, r.orderEditAddLineItemDiscount.userErrors);
+        }
+      }
+
+      const c = await readCalc();
+      setPreview({
+        calcId,
+        lines: [
+          ...c.lineItems.edges.map(({ node: n }) => {
+            const b0 = beforeById[gidNum(n.id)];
+            return { title: n.title, variantTitle: n.variantTitle, beforeQty: b0?.qty ?? 0, beforeNet: b0?.net ?? 0, afterQty: n.quantity, afterNet: amt(n.editableSubtotalSet), unit: amt(n.originalUnitPriceSet) };
+          }),
+          ...c.addedLineItems.edges.map(({ node: n }) => ({ title: n.title, variantTitle: n.variantTitle, isNew: true, beforeQty: 0, beforeNet: 0, afterQty: n.quantity, afterNet: amt(n.editableSubtotalSet), unit: amt(n.originalUnitPriceSet) })),
+        ],
+        shipping: (c.shippingLines || []).filter(s => s.stagedStatus !== 'REMOVED').reduce((s, x) => s + amt(x.price), 0),
+        beforeLines: c0.lineItems.edges.reduce((s, e) => s + amt(e.node.editableSubtotalSet), 0),
+        afterLines: [...c.lineItems.edges, ...c.addedLineItems.edges].reduce((s, e) => s + amt(e.node.editableSubtotalSet), 0),
+        subtotal: amt(c.subtotalPriceSet),
+        total: amt(c.totalPriceSet),
+        outstanding: amt(c.totalOutstandingSet),
+      });
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  const commit = async () => {
+    setWorking(true); setError('');
+    try {
+      const note = (reasonNote.trim() || changes.join('; '));
+      const staffNote = `Edited from CRM${me?.name ? ` by ${me.name}` : ''}: ${note}`.slice(0, 255);
+      const r = await shopifyGql(`mutation($id: ID!, $note: String!, $notify: Boolean!) { orderEditCommit(id: $id, notifyCustomer: $notify, staffNote: $note) { order { name } userErrors { message } } }`,
+        { id: preview.calcId, note: staffNote, notify });
+      throwUserErrors('Save edit', r.orderEditCommit.userErrors);
+      const name = order.name;
+      const summary = changes.join('; ');
+      const told = notify;
+      await loadOrder(name);            // read back what Shopify now holds
+      setSaved({ name, summary, told });
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  const isPrepaid = order?.paymentGatewayNames?.some(g => /prepaid/i.test(g));
+  const paymentNote = !preview ? '' :
+    preview.outstanding > 0.5 ? (isPrepaid
+      ? `The customer will owe ${fmtRs(preview.outstanding)} more. Shopify shows it as balance due; collect it before shipping.`
+      : `Amount to collect on delivery becomes ${fmtRs(preview.outstanding)}.`)
+    : preview.outstanding < -0.5 ? `The customer has paid ${fmtRs(-preview.outstanding)} more than the new total. Refund it in Shopify; this screen does not refund.`
+    : 'Nothing extra to collect or refund.';
+
+  const thumb = (url) => url
+    ? <img src={url} alt="" style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--border)', flexShrink: 0 }} />
+    : <span style={{ width: 40, height: 40, borderRadius: 8, border: '1px solid var(--border)', display: 'grid', placeItems: 'center', flexShrink: 0 }}><Icon name="package" size={16} /></span>;
+  const priceCell = (unit, d, onClick, disabled) => {
+    const off = perItemOff(unit, d);
+    return (
+      <button type="button" onClick={onClick} disabled={disabled} className="num"
+        style={{ background: 'none', border: 0, padding: 0, cursor: disabled ? 'default' : 'pointer', textAlign: 'right', color: disabled ? 'inherit' : 'var(--link, #2c6ecb)' }}
+        aria-label="Add or change discount">
+        <div style={{ textDecoration: disabled ? 'none' : 'underline dotted' }}>{fmtRs(unit - off)}</div>
+        {off > 0 && <div className="muted" style={{ fontSize: 12, textDecoration: 'line-through' }}>{fmtRs(unit)}</div>}
+      </button>
+    );
+  };
+  const card = { padding: 0, marginTop: 14, overflow: 'hidden' };
+  const row = { display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 110px 84px 100px 34px', alignItems: 'center', gap: 12, padding: '12px 18px', borderTop: '1px solid var(--border)' };
+
+  return (
+    <div className="col fade-in" style={{ paddingTop: 16 }}>
+      <div className="page-head">
+        <div>
+          <h1 className="page-title">Edit order{order ? ` ${order.name}` : ''}</h1>
+          <p className="page-sub">{order
+            ? `${new Date(order.createdAt).toLocaleString('en-IN', { dateStyle: 'long', timeStyle: 'short' })} from ${order.app?.name === 'crm-order' ? 'CRM' : (order.app?.name || 'Online Store')} · ${order.customer?.displayName || 'No customer'}${order.shippingAddress?.city ? `, ${order.shippingAddress.city}` : ''}`
+            : 'Find an order created in the CRM to change its products, discounts or shipping.'}</p>
+        </div>
+      </div>
+
+      <div className="card" style={{ padding: 16 }}>
+        <form className="hstack-10" onSubmit={e => { e.preventDefault(); loadOrder(orderInput); }}>
+          <input className="input" style={{ maxWidth: 220 }} value={orderInput} onChange={e => setOrderInput(e.target.value)}
+            placeholder="Order number, e.g. 2092" aria-label="Order number" inputMode="numeric" />
+          <button className="btn primary" type="submit" disabled={loading || !orderInput.replace(/\D/g, '')}>
+            <Icon name={loading ? 'refresh' : 'search'} className={loading ? 'spin' : ''} /> {loading ? 'Finding...' : 'Find order'}
+          </button>
+          {order && <span className="hstack-8" style={{ marginLeft: 'auto', flexWrap: 'wrap' }}>
+            <Badge>{order.displayFinancialStatus}</Badge><Badge>{order.displayFulfillmentStatus}</Badge>
+            <span className="muted" style={{ fontSize: 13 }}>{(order.paymentGatewayNames || []).join(', ')}</span>
+          </span>}
+        </form>
+        {error && <div style={{ marginTop: 12, color: 'var(--danger, #c0392b)', fontSize: 13 }}>{error}</div>}
+        {blockReason && <div style={{ marginTop: 12, padding: '10px 12px', borderRadius: 8, background: 'var(--surface-2)', fontSize: 13 }}>{blockReason}</div>}
+        {!blockReason && order && awbCheckFailed && <div className="muted" style={{ marginTop: 12, fontSize: 13 }}>Could not check for a booked shipment. If this order is already booked in Nimbus, cancel that first.</div>}
+      </div>
+
+      {saved && (
+        <div className="card" style={{ padding: 16, marginTop: 14, borderColor: 'var(--accent)' }}>
+          <div className="fw6">{saved.name} updated in Shopify.</div>
+          <div className="muted" style={{ fontSize: 13, marginTop: 4 }}>{saved.summary}. {saved.told ? 'The customer was notified.' : 'The customer was not notified.'} The CRM sheet log is not updated by edits.</div>
+        </div>
+      )}
+
+      {order && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, alignItems: 'flex-start' }}>
+          <div style={{ flex: '1 1 600px', minWidth: 0 }}>
+            {/* ── Unfulfilled ── */}
+            <div className="card" style={card}>
+              <div className="hstack-10" style={{ padding: '14px 18px' }}>
+                <span className="fw6">Unfulfilled</span>
+                <span className="spacer" />
+                <button type="button" className="btn sm" disabled={locked} onClick={() => setPanel(panel === 'custom' ? null : 'custom')}><Icon name="plus" size={14} /> Custom item</button>
+                <button type="button" className="btn sm" disabled={locked} onClick={() => setPanel(panel === 'product' ? null : 'product')}><Icon name="plus" size={14} /> Product</button>
+                <button type="button" className="btn sm" disabled={locked} onClick={addFreeSample}><Icon name="plus" size={14} /> Free sample</button>
+              </div>
+
+              {panel === 'product' && (
+                <div style={{ padding: '0 18px 14px' }}>
+                  <div className="order-addbar" style={{ margin: 0 }}>
+                    <span className="order-addbar-icon"><Icon name="search" size={15} /></span>
+                    <input autoFocus className="order-addbar-input" value={productSearch} onChange={e => setProductSearch(e.target.value)}
+                      placeholder="Search products..." aria-label="Search products to add" />
+                  </div>
+                  {isSearching && <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>Searching products...</div>}
+                  {!isSearching && productSearch.trim().length > 1 && searchResults.length === 0 && <div className="muted" style={{ fontSize: 13, marginTop: 8 }}>No products match “{productSearch.trim()}”.</div>}
+                  {searchResults.length > 0 && (
+                    <div style={{ border: '1px solid var(--border)', borderRadius: 8, maxHeight: 280, overflowY: 'auto', marginTop: 8 }}>
+                      {searchResults.flatMap(product => product.variants.map(variant => (
+                        <div key={variant.id} onClick={() => addVariant(variant, product)} className="hstack-10"
+                          style={{ justifyContent: 'space-between', padding: '9px 12px', borderBottom: '1px solid var(--border)', cursor: 'pointer' }}
+                          onMouseEnter={e => e.currentTarget.style.background = 'var(--surface-2)'} onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
+                          <span className="hstack-10" style={{ minWidth: 0 }}>
+                            {product.image && <img src={product.image} alt="" style={{ width: 28, height: 28, objectFit: 'cover', borderRadius: 6 }} />}
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{product.title}{variant.title !== 'Default Title' && <span className="muted"> · {variant.title}</span>}</span>
+                          </span>
+                          <span className="num fw5">{fmtRs(variant.price / 100)}</span>
+                        </div>
+                      )))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {panel === 'custom' && (
+                <div style={{ padding: '0 18px 14px' }}>
+                  <OePanel title="Add custom item" onClose={() => setPanel(null)}>
+                    <div className="hstack-10" style={{ flexWrap: 'wrap', gap: 8 }}>
+                      <input className="input sm" style={{ flex: '2 1 200px' }} value={customDraft.title} onChange={e => setCustomDraft(d => ({ ...d, title: e.target.value }))} placeholder="Item name" aria-label="Item name" />
+                      <input className="input sm num" type="number" min="0" style={{ width: 100 }} value={customDraft.price} onChange={e => setCustomDraft(d => ({ ...d, price: e.target.value }))} placeholder="Price ₹" aria-label="Price" />
+                      <input className="input sm num" type="number" min="1" style={{ width: 70 }} value={customDraft.qty} onChange={e => setCustomDraft(d => ({ ...d, qty: e.target.value }))} aria-label="Quantity" />
+                    </div>
+                    <div className="hstack-10" style={{ marginTop: 10, fontSize: 13, gap: 16 }}>
+                      <label className="hstack-8"><input type="checkbox" checked={customDraft.taxable} onChange={e => setCustomDraft(d => ({ ...d, taxable: e.target.checked }))} /> Item is taxable</label>
+                      <label className="hstack-8"><input type="checkbox" checked={customDraft.requiresShipping} onChange={e => setCustomDraft(d => ({ ...d, requiresShipping: e.target.checked }))} /> Item is physical (needs shipping)</label>
+                      <span className="spacer" />
+                      <button type="button" className="btn sm primary" disabled={!customDraft.title.trim() || customDraft.price === ''} onClick={addCustomItem}>Add item</button>
+                    </div>
+                  </OePanel>
+                </div>
+              )}
+
+              {unfulfilled.map(l => {
+                const q = lineQty(l);
+                const d = lineDisc(l);
+                return (
+                  <div key={l.id} style={{ borderTop: '1px solid var(--border)' }}>
+                    <div style={{ ...row, borderTop: 0, opacity: q === 0 ? 0.5 : 1 }}>
+                      <div className="hstack-10" style={{ minWidth: 0 }}>
+                        {thumb(l.image?.url)}
+                        <div className="stack-2" style={{ minWidth: 0 }}>
+                          <span className="fw5" style={{ textDecoration: q === 0 ? 'line-through' : 'none' }}>{l.title}</span>
+                          {(l.variantTitle || d) && <span className="muted" style={{ fontSize: 12 }}>{[l.variantTitle, d && (d.reason || discLabel(d))].filter(Boolean).join(' · ')}</span>}
+                          {l.otherOff > 0 && <span className="muted" style={{ fontSize: 12 }}>Covered by the order discount ({l.otherLabels.join(', ')}). Shopify only lets its quantity go down and allows no extra discount on it. To add more, add the product again as a new line.</span>}
+                        </div>
+                      </div>
+                      <div style={{ textAlign: 'right' }}>{priceCell(l.unit, d, () => setPanel(panel === `disc:${l.id}` ? null : `disc:${l.id}`), locked || q === 0 || l.otherOff > 0)}</div>
+                      <input className="input sm num" type="number" min={l.fulfilledQty || 0} max={l.otherOff > 0 ? l.currentQuantity : undefined} value={q} disabled={locked} aria-label={`Quantity of ${l.title}`}
+                        onChange={e => setQty(s => {
+                          const n = Math.max(l.fulfilledQty || 0, parseInt(e.target.value, 10) || 0);
+                          return { ...s, [l.id]: l.otherOff > 0 ? Math.min(n, l.currentQuantity) : n };
+                        })} />
+                      <span className="num" style={{ textAlign: 'right' }}>{fmtRs(lineTotal(l))}</span>
+                      {lineTouched(l)
+                        ? <button className="btn sm ghost" type="button" title="Undo" onClick={() => { setQty(s => { const n = { ...s }; delete n[l.id]; return n; }); setDisc(s => { const n = { ...s }; delete n[l.id]; return n; }); }} aria-label={`Undo changes to ${l.title}`}><Icon name="refresh" size={14} /></button>
+                        : <button className="btn sm ghost" type="button" disabled={locked || l.fulfilledQty > 0} onClick={() => setQty(s => ({ ...s, [l.id]: 0 }))} aria-label={`Remove ${l.title}`}><Icon name="trash" size={14} /></button>}
+                    </div>
+                    {panel === `disc:${l.id}` && (
+                      <div style={{ padding: '0 18px 14px' }}>
+                        <OeDiscountForm title={`Discount on ${l.title}`} initial={d}
+                          onApply={v => { setDisc(s => ({ ...s, [l.id]: v })); setPanel(null); }}
+                          onRemove={d ? () => { setDisc(s => ({ ...s, [l.id]: null })); setPanel(null); } : null}
+                          onClose={() => setPanel(null)} />
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+
+              {added.map(a => (
+                <div key={a.key} style={{ borderTop: '1px solid var(--border)' }}>
+                  <div style={{ ...row, borderTop: 0 }}>
+                    <div className="hstack-10" style={{ minWidth: 0 }}>
+                      {thumb(a.image)}
+                      <div className="stack-2" style={{ minWidth: 0 }}>
+                        <span className="fw5">{a.title} <Badge>new</Badge></span>
+                        {(a.variantTitle || a.disc || a.kind === 'custom') && <span className="muted" style={{ fontSize: 12 }}>{[a.kind === 'custom' && 'Custom item', a.variantTitle, a.disc && (a.disc.reason || discLabel(a.disc))].filter(Boolean).join(' · ')}</span>}
+                      </div>
+                    </div>
+                    <div style={{ textAlign: 'right' }}>{priceCell(a.unit, a.disc, () => setPanel(panel === `disc:${a.key}` ? null : `disc:${a.key}`), false)}</div>
+                    <input className="input sm num" type="number" min="1" value={a.qty} aria-label={`Quantity of ${a.title}`}
+                      onChange={e => setAdded(list => list.map(x => x.key === a.key ? { ...x, qty: Math.max(1, parseInt(e.target.value, 10) || 1) } : x))} />
+                    <span className="num" style={{ textAlign: 'right' }}>{fmtRs(addedTotal(a))}</span>
+                    <button className="btn sm ghost" type="button" onClick={() => setAdded(list => list.filter(x => x.key !== a.key))} aria-label={`Remove ${a.title}`}><Icon name="x" size={14} /></button>
+                  </div>
+                  {panel === `disc:${a.key}` && (
+                    <div style={{ padding: '0 18px 14px' }}>
+                      <OeDiscountForm title={`Discount on ${a.title}`} initial={a.disc}
+                        onApply={v => { setAdded(list => list.map(x => x.key === a.key ? { ...x, disc: v } : x)); setPanel(null); }}
+                        onRemove={a.disc ? () => { setAdded(list => list.map(x => x.key === a.key ? { ...x, disc: null } : x)); setPanel(null); } : null}
+                        onClose={() => setPanel(null)} />
+                    </div>
+                  )}
+                </div>
+              ))}
+              {!unfulfilled.length && !added.length && <div className="muted" style={{ padding: '14px 18px', borderTop: '1px solid var(--border)', fontSize: 13 }}>No unfulfilled items. Add a product or custom item.</div>}
+            </div>
+
+            {/* ── Fulfilled (read only, like Shopify) ── */}
+            {fulfilled.length > 0 && (
+              <div className="card" style={card}>
+                <div style={{ padding: '14px 18px' }} className="fw6">Fulfilled</div>
+                {fulfilled.map(l => (
+                  <div key={l.id} style={row}>
+                    <div className="hstack-10" style={{ minWidth: 0 }}>{thumb(l.image?.url)}<span className="fw5">{l.title}</span></div>
+                    <div style={{ textAlign: 'right' }}>{priceCell(l.unit, l.manualDisc, null, true)}</div>
+                    <span className="num" style={{ textAlign: 'center' }}>{l.currentQuantity}</span>
+                    <span className="num" style={{ textAlign: 'right' }}>{fmtRs(l.lineValue)}</span>
+                    <span />
+                  </div>
+                ))}
+                <div className="muted" style={{ padding: '10px 18px', fontSize: 13, background: 'var(--surface-2)' }}>Fulfilled item quantities can't be changed</div>
+              </div>
+            )}
+
+            {/* ── Payment ── */}
+            <div className="card" style={{ ...card, padding: '14px 18px' }}>
+              <div className="fw6" style={{ marginBottom: 10 }}>Payment</div>
+              <div className="stack-2" style={{ fontSize: 14, gap: 10 }}>
+                <div className="hstack-10"><span>Subtotal</span><span className="spacer" /><span className="num">{fmtRs(subtotal)}</span></div>
+                {otherOff > 0.005 && <div className="hstack-10"><span>Order discount</span><span className="muted" style={{ fontSize: 13 }}>{order.otherLabel}</span><span className="spacer" /><span className="num">−{fmtRs(otherOff)}</span></div>}
+                <div className="hstack-10">
+                  <button type="button" className="btn sm ghost" style={{ padding: 0, color: 'var(--link, #2c6ecb)' }} disabled={locked} onClick={() => setPanel(panel === 'orderDisc' ? null : 'orderDisc')}>{orderDisc ? 'Edit custom discount' : 'Add custom discount'}</button>
+                  {orderDisc && <span className="muted" style={{ fontSize: 13 }}>{orderDisc.reason || (orderDisc.type === 'pct' ? `${orderDisc.value}%` : 'Custom')}</span>}
+                  <span className="spacer" /><span className="num">{orderDiscAmt > 0 ? `−${fmtRs(orderDiscAmt)}` : fmtRs(0)}</span>
+                </div>
+                {panel === 'orderDisc' && (
+                  <OeDiscountForm title="Custom discount on the whole order" initial={orderDisc} amountLabel="total ₹"
+                    onApply={v => { setOrderDisc(v); setPanel(null); }}
+                    onRemove={orderDisc ? () => { setOrderDisc(null); setPanel(null); } : null}
+                    onClose={() => setPanel(null)} />
+                )}
+                <div className="hstack-10">
+                  <button type="button" className="btn sm ghost" style={{ padding: 0, color: 'var(--link, #2c6ecb)' }} disabled={locked} onClick={() => setPanel(panel === 'shipping' ? null : 'shipping')}>Edit shipping fees</button>
+                  <span className="muted" style={{ fontSize: 13 }}>{shipping ? shipping.title : order.shipTitle}</span>
+                  <span className="spacer" /><span className="num">{fmtRs(shipAfter)}</span>
+                </div>
+                {panel === 'shipping' && (
+                  <ShippingForm initial={shipping || { title: order.shipTitle || 'Shipping', price: order.shipPrice }}
+                    onApply={v => { setShipping(v); setPanel(null); }}
+                    onReset={shipping ? () => { setShipping(null); setPanel(null); } : null}
+                    onClose={() => setPanel(null)} />
+                )}
+                <div className="hstack-10 fw6" style={{ paddingTop: 8, borderTop: '1px solid var(--border)' }}><span>Total</span><span className="spacer" /><span className="num">{fmtRs(estTotal)}</span></div>
+                <div className="hstack-10"><span>Paid</span><span className="spacer" /><span className="num">{fmtRs(amt(order.totalReceivedSet))}</span></div>
+              </div>
+              {changes.length > 0 && <div className="muted" style={{ fontSize: 12, marginTop: 10 }}>Estimated. Shopify's exact total is shown before you confirm.</div>}
+            </div>
+
+            {/* ── Reason for edit ── */}
+            <div className="card" style={{ ...card, padding: '14px 18px' }}>
+              <div className="fw6" style={{ marginBottom: 8 }}>Reason for edit</div>
+              <input className="input" value={reasonNote} onChange={e => setReasonNote(e.target.value)} disabled={locked} aria-label="Reason for edit" />
+              <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>Only visible to staff. Left empty, the list of changes is saved instead.</div>
+            </div>
+          </div>
+
+          {/* ── Summary ── */}
+          <div className="card" style={{ flex: '0 1 300px', padding: '14px 18px', marginTop: 14, position: 'sticky', top: 16 }}>
+            <div className="fw6" style={{ marginBottom: 8 }}>Summary</div>
+            {changes.length === 0
+              ? <div className="muted" style={{ fontSize: 13 }}>No changes have been made</div>
+              : <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13 }} className="stack-2">{changes.map((c, i) => <li key={i}>{c}</li>)}</ul>}
+            {changes.length > 0 && (
+              <div className="hstack-10" style={{ marginTop: 12, fontSize: 13 }}>
+                <span>Total</span><span className="spacer" />
+                <span className="num">{fmtRs(amt(order.totalPriceSet))} → <span className="fw6">{fmtRs(estTotal)}</span></span>
+              </div>
+            )}
+            <button className="btn primary w-full" type="button" style={{ marginTop: 14, width: '100%' }} disabled={locked || !changes.length || working} onClick={review}>
+              <Icon name={working && !preview ? 'refresh' : 'check'} className={working && !preview ? 'spin' : ''} /> {working && !preview ? 'Calculating...' : 'Update order'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ── Confirm popup: Shopify's own calculation, nothing saved until Confirm ── */}
+      {preview && createPortal(
+        <>
+          <div className="np-blur-layer" />
+          <div className="np-backdrop" onClick={() => !working && setPreview(null)}>
+            <div className="np-modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 720, width: '100%', padding: 0, display: 'flex', flexDirection: 'column', maxHeight: '88vh', borderRadius: 16, overflow: 'hidden' }}>
+              <div style={{ padding: '18px 22px', borderBottom: '1px solid var(--border)' }}>
+                <div style={{ fontSize: 15, fontWeight: 600 }}>Update {order.name}?</div>
+                <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>Calculated by Shopify. Nothing is saved until you confirm.</div>
+              </div>
+              <div style={{ padding: '14px 22px', overflowY: 'auto', flex: 1 }}>
+                <table className="tbl">
+                  <thead><tr><th>Product</th><th style={{ textAlign: 'center' }}>Qty</th><th style={{ textAlign: 'right' }}>Before</th><th style={{ textAlign: 'right' }}>After</th></tr></thead>
+                  <tbody>
+                    {preview.lines.map((l, i) => {
+                      const changed = l.isNew || l.beforeQty !== l.afterQty || Math.abs(l.beforeNet - l.afterNet) > 0.01;
+                      return (
+                        <tr key={i} className={changed ? 'fw6' : ''}>
+                          <td>{l.title}{l.variantTitle ? <span className="muted"> · {l.variantTitle}</span> : null}{l.isNew && <> <Badge>new</Badge></>}{l.afterQty === 0 && <> <Badge>removed</Badge></>}</td>
+                          <td className="num" style={{ textAlign: 'center' }}>{l.beforeQty === l.afterQty ? l.afterQty : `${l.beforeQty} → ${l.afterQty}`}</td>
+                          <td className="num" style={{ textAlign: 'right' }}>{fmtRs(l.beforeNet)}</td>
+                          <td className="num" style={{ textAlign: 'right' }}>{fmtRs(l.afterNet)}{l.afterNet < l.unit * l.afterQty - 0.01 && <div className="muted" style={{ fontWeight: 400, fontSize: 12 }}>MRP {fmtRs(l.unit * l.afterQty)}</div>}</td>
+                        </tr>
+                      );
+                    })}
+                    <tr><td>Shipping</td><td /><td className="num" style={{ textAlign: 'right' }}>{fmtRs(order.shipPrice)}</td><td className="num" style={{ textAlign: 'right' }}>{fmtRs(preview.shipping)}</td></tr>
+                    {(() => {
+                      const ob = preview.beforeLines + order.shipPrice - amt(order.totalPriceSet);
+                      const oa = preview.afterLines + preview.shipping - preview.total;
+                      return (Math.abs(ob) > 0.01 || Math.abs(oa) > 0.01) && (
+                        <tr><td>Order discount{order.otherLabel ? <span className="muted"> · {order.otherLabel}</span> : null}</td><td /><td className="num" style={{ textAlign: 'right' }}>−{fmtRs(ob)}</td><td className="num" style={{ textAlign: 'right' }}>−{fmtRs(oa)}</td></tr>
+                      );
+                    })()}
+                    <tr className="fw6"><td>Order total</td><td /><td className="num" style={{ textAlign: 'right' }}>{fmtRs(amt(order.totalPriceSet))}</td><td className="num" style={{ textAlign: 'right' }}>{fmtRs(preview.total)}</td></tr>
+                  </tbody>
+                </table>
+                <div className="stack-2" style={{ marginTop: 12, fontSize: 14, gap: 6 }}>
+                  <div>{paymentNote}</div>
+                  {Math.abs(preview.total - estTotal) > 1 && <div className="muted" style={{ fontSize: 13 }}>Shopify's total differs from the estimate on the page ({fmtRs(estTotal)}); the amount above is what will be saved.</div>}
+                  <div className="muted" style={{ fontSize: 13 }}>Reason saved on the order: “{(reasonNote.trim() || changes.join('; ')).slice(0, 200)}”. Removed items go back into stock.</div>
+                  <label className="hstack-8" style={{ fontSize: 13, marginTop: 4 }}><input type="checkbox" checked={notify} onChange={e => setNotify(e.target.checked)} /> Send the customer an updated order email</label>
+                </div>
+              </div>
+              <div className="hstack-10" style={{ padding: '14px 22px', borderTop: '1px solid var(--border)', justifyContent: 'flex-end' }}>
+                <button className="btn" type="button" disabled={working} onClick={() => setPreview(null)}>Cancel</button>
+                <button className="btn primary" type="button" disabled={working} onClick={commit}>
+                  <Icon name={working ? 'refresh' : 'save'} className={working ? 'spin' : ''} /> {working ? 'Saving...' : 'Confirm and update'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </>,
+        document.body
+      )}
+    </div>
+  );
+}
+
+function ShippingForm({ initial, onApply, onReset, onClose }) {
+  const [title, setTitle] = useStateO(initial.title || '');
+  const [price, setPrice] = useStateO(initial.price ?? 0);
+  return (
+    <OePanel title="Shipping fees" onClose={onClose}>
+      <div className="hstack-10" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <input className="input sm" style={{ flex: '1 1 200px' }} value={title} onChange={e => setTitle(e.target.value)} placeholder="Name, e.g. COD Shipping" aria-label="Shipping name" />
+        <input className="input sm num" type="number" min="0" style={{ width: 100 }} value={price} onChange={e => setPrice(e.target.value)} placeholder="₹" aria-label="Shipping price" />
+      </div>
+      <div className="hstack-8" style={{ justifyContent: 'flex-end', marginTop: 10 }}>
+        {onReset && <button type="button" className="btn sm ghost" onClick={onReset}>Keep original</button>}
+        <button type="button" className="btn sm primary" disabled={!title.trim() || price === ''} onClick={() => onApply({ title: title.trim(), price: Number(price) || 0 })}>Apply</button>
+      </div>
+    </OePanel>
+  );
+}
+
 function CRMOrders({ setRoute, openCustomer }) {
   const [orders, setOrders] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -11908,13 +12641,25 @@ function DoctorSignaturesAdmin() {
   };
 
   const deleteSig = async (sig, idx) => {
-    if (!window.confirm('Remove this signature?')) return;
+    if (!window.confirm('Delete this signature permanently? To keep it but hide it from prescriptions, switch it off instead.')) return;
     try {
       if (sig.storagePath) { try { await deleteObject(storageRef(storage, sig.storagePath)); } catch (_) {} }
       const updated = (editing.signatures || []).filter((_, i) => i !== idx);
       setEditing(prev => ({ ...prev, signatures: updated }));
       await setDoc(doc(db, 'doctor_details', editing.id), { signatures: updated }, { merge: true });
     } catch (e) { showToast('error', 'Delete failed.'); }
+  };
+
+  // Switch a signature on/off for prescriptions without deleting it.
+  const toggleSig = async (idx) => {
+    const updated = (editing.signatures || []).map((s, i) => {
+      if (i !== idx) return s;
+      const o = typeof s === 'string' ? { url: s } : s;
+      return { ...o, off: !o.off };
+    });
+    setEditing(prev => ({ ...prev, signatures: updated }));
+    try { await setDoc(doc(db, 'doctor_details', editing.id), { signatures: updated }, { merge: true }); }
+    catch (e) { showToast('error', 'Could not update signature.'); }
   };
 
   const deleteDoctor = async (d) => {
@@ -11973,9 +12718,9 @@ function DoctorSignaturesAdmin() {
                     {(d.signatures && d.signatures.length) ? (
                       <div className="hstack-6">
                         {d.signatures.slice(0, 3).map((s, i) => (
-                          <img key={i} src={s.url || s} alt="sig" style={{ height: 26, width: 'auto', maxWidth: 70, objectFit: 'contain', background: '#fff', border: '1px solid var(--border)', borderRadius: 4, padding: 2 }} />
+                          <img key={i} src={s.url || s} alt="sig" title={s.off ? 'Off' : 'On'} style={{ height: 26, width: 'auto', maxWidth: 70, objectFit: 'contain', background: '#fff', border: '1px solid var(--border)', borderRadius: 4, padding: 2, opacity: s.off ? 0.3 : 1 }} />
                         ))}
-                        <span className="muted" style={{ fontSize: 11.5 }}>{d.signatures.length}</span>
+                        <span className="muted" style={{ fontSize: 11.5 }}>{d.signatures.filter(s => !s.off).length}/{d.signatures.length} on</span>
                       </div>
                     ) : <span className="muted" style={{ fontSize: 12 }}>None</span>}
                   </td>
@@ -12037,9 +12782,15 @@ function DoctorSignaturesAdmin() {
                   </div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
                     {(editing.signatures || []).map((sig, i) => (
-                      <div key={i} style={{ position: 'relative', width: 120, height: 64, border: '1px solid var(--border)', borderRadius: 8, background: '#fff', display: 'grid', placeItems: 'center' }}>
-                        <img src={sig.url || sig} alt="Signature" style={{ maxWidth: '90%', maxHeight: '85%', objectFit: 'contain' }} />
-                        <button onClick={() => deleteSig(sig, i)} title="Remove" style={{ position: 'absolute', top: -8, right: -8, width: 20, height: 20, borderRadius: '50%', background: '#ef4444', color: '#fff', border: 'none', cursor: 'pointer', display: 'grid', placeItems: 'center' }}><Icon name="x" size={12} /></button>
+                      <div key={i} style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'center' }}>
+                        <div style={{ position: 'relative', width: 120, height: 64, border: '1px solid var(--border)', borderRadius: 8, background: '#fff', display: 'grid', placeItems: 'center' }}>
+                          <img src={sig.url || sig} alt="Signature" style={{ maxWidth: '90%', maxHeight: '85%', objectFit: 'contain', opacity: sig.off ? 0.3 : 1 }} />
+                          <button onClick={() => deleteSig(sig, i)} title="Delete permanently" style={{ position: 'absolute', top: -8, right: -8, width: 20, height: 20, borderRadius: '50%', background: '#ef4444', color: '#fff', border: 'none', cursor: 'pointer', display: 'grid', placeItems: 'center' }}><Icon name="x" size={12} /></button>
+                        </div>
+                        <div className="hstack-8" style={{ fontSize: 12, color: 'var(--muted)' }}>
+                          <span>{sig.off ? 'Off' : 'On'}</span>
+                          <Toggle on={!sig.off} onToggle={() => toggleSig(i)} />
+                        </div>
                       </div>
                     ))}
                     {(editing.signatures || []).length === 0 && <div className="muted" style={{ fontSize: 12.5, fontStyle: 'italic' }}>No signatures yet. Upload a transparent PNG for best results.</div>}
@@ -13673,12 +14424,12 @@ const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
 // role it is listed too, but filtered out below unless an admin grants the
 // can_access_cart_links permission — that's the dynamic opt-in.
 const NAV = {
-  admin: ["home", "submissions", "customers", "conversations", "prescriptions", "doctors", "orders", "order_create", "shipments", "cart_links", "popup_leads", "users", "focused_editor", "data_studio", "settings"],
+  admin: ["home", "submissions", "customers", "conversations", "prescriptions", "doctors", "orders", "order_create", "order_edit", "shipments", "cart_links", "popup_leads", "users", "focused_editor", "data_studio", "settings"],
   // "customers" (Shopify customers) is admin-only — it exposes the full Shopify
   // customer book, which no other role needs.
   doctor: ["doctor", "submissions", "prescriptions", "cart_links", "settings"],
   telesales: ["submissions", "prescriptions", "calculator", "cart_links", "settings"],
-  operations: ["order_create", "orders", "crm_orders", "shipments", "shipment_tracking", "cart_links", "settings"],
+  operations: ["order_create", "order_edit", "orders", "crm_orders", "shipments", "shipment_tracking", "cart_links", "settings"],
   marketing: ["home", "submissions", "prescriptions", "doctor", "cart_links", "popup_leads", "meta_events", "settings"],
   website_developer: ["focused_editor", "data_studio", "cart_links", "settings"],
 };
@@ -13698,6 +14449,7 @@ const ITEMS = {
   shipment_tracking: { label: "Shipment tracking", icon: "map", route: "shipment_tracking" },
   crm_orders: { label: "CRM orders", icon: "clipboard", route: "crm_orders" },
   order_create: { label: "Create order", icon: "plus", route: "order_create" },
+  order_edit: { label: "Edit order", icon: "edit", route: "order_edit", sub: true },
   calculator: { label: "Price calculator", icon: "receipt", route: "calculator" },
   cart_links: { label: "Cart link generator", icon: "link", route: "cart_links" },
   popup_leads: { label: "Popup leads", icon: "clipboard", route: "popup_leads" },
@@ -14179,6 +14931,7 @@ function App({ user, roles, onLogout }) {
           <nav className="rail-nav">
             {navItems.filter(it => !["settings"].includes(it.key)).map(it => (
               <div key={it.key} className={"rail-item" + (route.key === it.route ? " active" : "")}
+                style={it.sub && !sidebarCollapsed ? { paddingLeft: 30 } : undefined}
                 onClick={() => setRoute(it.route)}>
                 <Icon name={it.icon} className="ic" />
                 <span>{it.label}</span>
@@ -14292,6 +15045,7 @@ function Breadcrumb({ route, role }) {
     orders: "Shopify orders",
     crm_orders: "CRM orders",
     order_create: "Create order",
+    order_edit: "Edit order",
     shipments: "Shipments",
     admin: "Roles & users",
     settings: "Settings",
@@ -15018,6 +15772,7 @@ function Screen({ route, setRoute, tweaks, openCustomer, openSubmission, me }) {
     case "conversations": return <ConversationsScreen me={me} ctx={route.ctx} />;
     case "crm_orders": return <CRMOrders setRoute={setRoute} openCustomer={openCustomer} />;
     case "order_create": return <OrderCreate context={route.ctx} setRoute={setRoute} me={me} />;
+    case "order_edit": return <OrderEdit me={me} />;
     case "calculator": return <PriceCalculator me={me} canRx={canRx} />;
     case "cart_links": return <CartLinkGenerator />;
     case "popup_leads": return <PopupLeadsScreen />;
