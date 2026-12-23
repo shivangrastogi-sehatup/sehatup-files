@@ -112,7 +112,8 @@ export function mapNimbusToShopifyEvent(raw) {
   // "Undelivered" CONTAINS "delivered", so every negative case must be tested before
   // the delivered case — otherwise a failed delivery reads as a successful one.
   if (s.includes('rto') || s.includes('return to origin')) return 'failure';
-  if (s.includes('undeliver') || s.includes('refuse') || s.includes('ndr') || s.includes('attempt')) return 'attempted_delivery';
+  // api-v2 reports failed attempts (customer not contactable, not attempted, ...) as "exception".
+  if (s.includes('undeliver') || s.includes('refuse') || s.includes('ndr') || s.includes('attempt') || s === 'exception') return 'attempted_delivery';
   if (s.includes('cancel') || s.includes('fail'))          return 'failure';
   if (s.includes('delivered') && !s.includes('out'))       return 'delivered';
   if (s.includes('out for delivery') || s === 'out_for_delivery') return 'out_for_delivery';
