@@ -118,7 +118,8 @@ export function mapNimbusToShopifyEvent(raw) {
   if (s.includes('out for delivery') || s === 'out_for_delivery') return 'out_for_delivery';
   // "Pending pickup" means NOT yet picked up — must be tested before the pickup case.
   if (s.includes('pending') || s.includes('not picked'))   return null;
-  if (s.includes('transit') || s.includes('reached') || s.includes('bagged') || s.includes('dispatch')) return 'in_transit';
+  // Nimbus api-v2 (since ~29 Nov 2026) sends the bare code "rad" for Reached at Destination.
+  if (s.includes('transit') || s.includes('reached') || s.includes('bagged') || s.includes('dispatch') || s === 'rad') return 'in_transit';
   if (s.includes('picked') || s.includes('pickup') || s.includes('manifest') || s.includes('shipped')) return 'confirmed';
   return null;
 }
