@@ -108,18 +108,34 @@ async function deleteFirestoreDoc(path) {
 
 // ─────── Nimbus + Shopify lookups ───────
 
+// Nimbus retired ship.nimbuspost.com/mapi/v1/.../track-awb around 29 Nov 2026 (503 since),
+// which silently stopped every Shopify status push. This is the public API behind the new
+// ship.nimbuspost.com/track/<awb> page. It has no order number (that endpoint is
+// captcha-gated), so the order ref comes from the webhook payload instead.
+// Returned in the old mapi shape so the rest of this file is unchanged.
+const istString = (iso) => {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso || '';
+  return new Date(d.getTime() + 330 * 60000).toISOString().slice(0, 19).replace('T', ' ');
+};
 export async function fetchNimbusDetails(awb) {
-  const url = `https://ship.nimbuspost.com/mapi/v1/shipment/track/track-awb/${awb}`;
-  const r = await fetch(url, {
-    headers: {
-      'Accept': 'application/json',
-      'User-Agent': USER_AGENT,
-      'Referer': `https://ship.nimbuspost.com/shipping/tracking/${awb}`,
-    },
+  const r = await fetch(`https://api-v2.nimbuspost.com/tracking/api/v1/public/tracking/${encodeURIComponent(awb)}`, {
+    headers: { 'Accept': 'application/json', 'User-Agent': USER_AGENT },
   });
   if (!r.ok) return null;
-  const j = await r.json();
-  return j?.data || j || null;
+  const d = (await r.json())?.data;
+  if (!d) return null;
+  return {
+    courier_name: d.courier?.courierName || '',
+    history: (d.events || []).map((e) => ({
+      ship_status:    e.shipStatus || '',
+      status_code:    e.statusCode || '',
+      courier_status: e.reason || '',
+      location:       e.location || '',
+      event_time:     istString(e.eventTime),
+      message:        e.message || '',
+    })),
+  };
 }
 
 export async function fetchShopifyOrder(ref) {
@@ -279,9 +295,11 @@ async function pushShipmentToSheet(awb, updates) {
 export async function enrichAwbAndCache(awb, latestEvent = {}, source = 'webhook', rootCollection = 'shipments') {
   try {
     const details = await fetchNimbusDetails(awb);
-    const orderNumber = details?.order_number || null;
+    // The webhook body carries order_number ("#2194") and courier_name. Its order_id is
+    // Nimbus's own UUID, not a Shopify id, so it is deliberately not used for lookup.
+    const orderNumber = details?.order_number || latestEvent.order_number || null;
     const orderId     = details?.order_id ? String(details.order_id) : null;
-    const courier     = details?.courier_name || latestEvent.courier || 'Nimbus';
+    const courier     = details?.courier_name || latestEvent.courier_name || latestEvent.courier || 'Nimbus';
 
     // Full event history from Nimbus's track API (newest-first). This is the
     // authoritative timeline — webhook pushes are lossy/delayed, so we re-pull the
