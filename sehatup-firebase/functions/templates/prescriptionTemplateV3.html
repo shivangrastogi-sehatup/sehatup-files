@@ -489,41 +489,39 @@
             page-break-after: avoid;
         }
 
-        /* Tests advised */
+        /* Tests advised: a plain checklist (empty tick boxes the patient can mark), no card */
         .tests-list {
             column-count: 2;
-            column-gap: 40px;
+            column-gap: 32px;
             list-style: none;
-            counter-reset: test;
             padding: 0;
             margin: 0;
         }
 
-        .tests-list.single {
+        .tests-list.short {
             column-count: 1;
         }
 
         .tests-list li {
-            counter-increment: test;
             display: flex;
-            align-items: baseline;
+            align-items: center;
             gap: 10px;
-            font-size: 12px;
-            font-weight: 600;
-            color: #111827;
+            font-size: 13px;
+            font-weight: 500;
+            color: #000000;
             line-height: 1.4;
-            padding: 7px 0;
-            border-bottom: 1px solid #F1F5F9;
+            padding: 5px 0;
             break-inside: avoid;
             page-break-inside: avoid;
         }
 
         .tests-list li::before {
-            content: counter(test, decimal-leading-zero);
-            font-size: 9px;
-            font-weight: 700;
-            color: #F12F46;
-            min-width: 14px;
+            content: "";
+            width: 13px;
+            height: 13px;
+            border: 1.5px solid #6B7280;
+            border-radius: 3px;
+            flex-shrink: 0;
         }
 
         .advice-header h2 {
@@ -814,7 +812,7 @@
             <h2>Tests Advised</h2>
             <div class="line"></div>
         </div>
-        <ol class="tests-list{{#if (eq (len recommendedTests) 1)}} single{{/if}}">
+        <ol class="tests-list{{#if (lt (len recommendedTests) 4)}} short{{/if}}">
             {{#each recommendedTests}}
             <li>{{this}}</li>
             {{/each}}
