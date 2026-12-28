@@ -578,13 +578,8 @@ const questionnaireConfig = {
 
         let baseProductKeys = ['ASHWAGANDHA', 'SHILAJIT'];
 
-        if (concernText.includes('ed') || concernText.includes('both')) {
-            baseProductKeys.push('TADALAFIL');
-        }
-
-        if (concernText.includes('pe') || concernText.includes('both')) {
-            baseProductKeys.push('DAPOX');
-        }
+        if (concernText === 'ed') baseProductKeys.push('BOLDUP');
+        if (concernText === 'both') baseProductKeys.push('PERFORMANCE_KIT');
 
         const allKeys = [...new Set(baseProductKeys)];
 

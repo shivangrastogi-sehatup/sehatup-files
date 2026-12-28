@@ -205,3 +205,80 @@ TODO LATER: mobile popup. After X seconds (schema setting) a side popup "Claim o
 Admin still needed: set trial pack price to ₹25, and remove the ₹50 shipping rate for it (prepaid, no delivery charge).
 
 ## Trial pack pricing (2026-11-28): product stays Rs 0, sample delivery Rs 25 (replaces the Rs 25 product price and Rs 50 rate). Cart note updated and pushed.
+
+## Live theme 190038212911: product page first photo = chosen pack  PUSHED 2026-12-01 (verified live: no-variant URL = Pack of 1 pouch first, 7 slides)
+- sections/sehat-product.liquid (fresh live pull + 2-line fix, copy in dump/work): gallery used `product.selected_variant`, which is empty when the URL has no ?variant= (search, collections), so the pack photo was dropped and the video/other photo came first. Now uses `variant` (selected or first available pack). E.g. HormoniHerb from search now opens on the Pack of 1 pouch, same as clicking Pack of 1.
+
+## Live theme 190038212911: hide sample-hidden products from collections + recommendations  PUSHED 2026-12-01 by Claude (user asked; verified: 0 trial-pack cards on /collections/all, ld+json valid, direct link 200)
+Fresh live pulls + one skip line each (copies in dump/work and scratchpad/hidefix):
+- sections/main-collection-product-grid.liquid: product grid and its SEO item list skip products tagged sample-hidden (the Rs 0 Ashwagandha Trial Pack showed on /collections/all). SEO list comma now uses a flag so a skipped first item can't leave a stray comma.
+- sections/sehat-related.liquid, sections/related-products.liquid: "you may also like" recommendations skip sample-hidden.
+Product page itself still opens by direct link (landing pages need it). Search, predictive search and header dropdown already skipped it.
+
+## Quizzes: one set of risk bands everywhere (2026-12-02, NOT PUSHED)
+- live/assets/config-mens-weight.js, config-womens-weight.js, config-womens-health.js (copied from questionnaire/live/live-web-2, which matched live before this change).
+- Report title, report text, recommended products and timeline now use the same bands as the risk label: 0-30 Critical, 31-60 High, 61-84 Moderate, 85+ Low (before: below 25 / 25-60 / 61-80 / 81+). Shared helper `quizRiskBand` at the top of each file; timeline keys renamed critical/high/moderate/low.
+- config-mens-weight.js also: sleep points corrected (less than 5 h = 10, 5-6 h = 6, 7-8 h = 1, more than 8 h = 3; was 1 / 10 / 6 / 3).
+- Check: node questionnaire/live/live-web-2/test-risk-bands.mjs
+- Quiz products now point at real store products (assets/product-database-common.js + all 4 configs). Before, 7 codes pointed at handles that do not exist, so those products never showed:
+  - Men's weight tea: SLIMTOX_RELAX_TEA -> leanroutine (LeanRoutine). Women keep Slimtox Energy Tea.
+  - THYROIDINUM -> thyrostatin-3x (Thyrostatin 3X).
+  - Men's wellness: ED -> BOLDUP (boldup-50-mg). Both -> PERFORMANCE_KIT (p-e-e-d-integrated-kit). PE -> nothing extra (Ashwagandha + Shilajit only). Tadalafil and Dapoxetine codes removed.
+  - Removed (not sold): Ignite, Metabolic Multi, Estrogen Balance, Valora, the old slimtox-tea entry.
+  - Check: node questionnaire/live/live-web-2/test-product-codes.mjs (add --store to check handles live).
+- Push: shopify theme push --store 0ec320-gj --theme 190038212911 --allow-live --only assets/config-mens-weight.js --only assets/config-mens-health.js --only assets/config-womens-weight.js --only assets/config-womens-health.js --only assets/product-database-common.js --nodelete
+
+## Landing video pages: QR tracking + Clarity events (2026-12-03, PUSHED by Claude on user request, verified live)
+Live theme 190038212911. Pages: /pages/ashwagandha-discount and /pages/ashwagandha-sample-video. Only the two section files change (templates untouched, so theme editor settings stay).
+- Buttons keep the visitor's own utm_source / utm_medium (QR visitors stay qr / poster_qr) and add utm_content = which button. Visitors with no UTM still get sehatup / landing_video.
+- YouTube / Instagram / LinkedIn icons no longer get UTM.
+- Button taps were sent to window.gtag, which does not exist on these pages, so none were recorded. Now Clarity events: tap_cta_claim, tap_popup_claim, tap_strip_claim, tap_exit_guard_claim, tap_cta_website, tap_social_*, coupon_copy (discount page).
+- Offer events to Clarity (pushed 2026-12-03, second push): popup_shown, popup_closed, strip_closed, exit_guard_shown.
+- Video watch to Clarity: events video_play, video_sound_on, video_10, video_20 ... video_100 (every 10%, pushed 2026-12-04; was 25/50/75/100), and custom tag video_watched = furthest 10% step.
+- Check after push: open a QR link, the claim button link should end with utm_source=qr&utm_medium=poster_qr&...&utm_content=cta_claim.
+- Push: shopify theme push --store 0ec320-gj --theme 190038212911 --allow-live --only sections/landing-ashwagandha-sample.liquid --only sections/landing-discount-flow.liquid --nodelete
+
+## Live theme 190038212911: blogs back in search product grid (REGRESSION)  PUSHED 2026-12-03 by Claude (user asked; verified: header search "shilajit" = 6 products, 0 blog cards in grid, Blogs row still there)
+- sections/sehat-header.liquid: the 2026-11-18 `type=product` input was lost when the header was pushed from dump/work on 2026-11-28 (dump/work never got the 11-18 fix). Header search went to /search?q=..&options[prefix]=last, so 2 blog posts showed as cards inside the product grid (and again in the Blogs row). Re-added the hidden input, and "See all results" link now also carries &options[prefix]=last&type=product.
+  Minimal staged copy (fresh live pull + these 2 lines only): C:\Users\Shivang\AppData\Local\Temp\claude\a6be562759aefa36\8d403a52-b7e1-4d3f-90bd-9f322f5bbe81\scratchpad\searchfix2
+  dump/work/sections/sehat-header.liquid also fixed, but it carries other unpushed header changes (search input font, image tile, phone search row scroll) - don't push it by accident.
+  dump/work/sections/main-search.liquid was stale (no type=product, no Blogs row): replaced with the live copy.
+  Push (from the searchfix2 folder): shopify theme push --store 0ec320-gj --theme 190038212911 --allow-live --only sections/sehat-header.liquid --nodelete
+
+## Checkout: Fastrr for every visitor (2026-12-04, PUSHED by Claude on user request, verified live)
+Live theme 190038212911, layout/theme.liquid only.
+- Before: Fastrr checkout showed only if the browser timezone was Asia/Kolkata or Asia/Calcutta; any other timezone got Shopify's own Checkout and Buy it now buttons. Order #2106 (4 Dec) went through Shopify's checkout this way, with no UTM and no Fastrr tags.
+- Now: renderButton(true) for everyone (getUserTimezone and checkAndSetButtonVisibility removed).
+- Backup of the live file before the change: shopify-theme/backups/2026-12-04-theme-liquid/layout/theme.liquid
+  Restore: shopify theme push --store 0ec320-gj --theme 190038212911 --allow-live --only layout/theme.liquid --nodelete --path shopify-theme/backups/2026-12-04-theme-liquid
+- The old local live/layout/theme.liquid was out of date (missing the sehatLater / sehatAfterHero loaders and newer head changes); it is kept as backups/2026-12-04-theme-liquid/theme.liquid.old-local-copy and live/layout/theme.liquid now equals the live file.
+
+## Key ingredients update (2026-12-11), LIVE theme 190038212911  PUSHED 2026-12-11
+Push these two files from dump/work (dump/work/sections/sehat-product.liquid has the newer pack-image code; do NOT push the shopify-theme/live copy of it):
+- snippets/sehat-facts.liquid      full Key ingredients lists for 17 products from "SehatUP_Product_Catalogue (2).xlsx"; Thyrostatin gets a new `other` field
+- sections/sehat-product.liquid    shows "Other ingredients: ..." under Key ingredients when a product has `other` (only Thyrostatin)
+Push order: snippet first, then section.
+Product descriptions were NOT changed. Backup of all 38 live descriptions: shopify-theme/backups/product-descriptions-2026-12-11/
+
+## Reels section (2026-12-11), LIVE theme 190038212911  PUSHED 2026-12-11
+- sections/sehat-reels.liquid  NEW "Reels" section: 9:16 videos from Files, one block per reel, product pill + link, arrows on/off, auto scroll on/off + speed, reels visible desktop/phone
+- templates/page.for-him.json, templates/page.for-her.json  Reels added after shelf_kits with 5 empty reel blocks
+Empty reels print nothing on the live store (placeholders only in the theme editor). Local copies: dump/work/sections + dump/work/templates.
+
+## Floating video page rules (2026-12-11), LIVE theme 190038212911  PUSHED 2026-12-11
+- sections/floating-product-video.liquid  PAGE RULES list at the top (fpv_reveal_at per page template suffix + fpv_footer selector). For Him / For Her: bubble waits until "Shop by category" scrolls into view.
+Backup of the previous live file: shopify-theme/backups/floating-product-video.before-2026-12-11.liquid
+Not done yet: landing pages still use the older copy sections/floating-product-video-pcod.liquid (1191 lines, no page rules).
+
+## Product page disclaimer (2026-12-26), LIVE theme 190038212911  PUSHED 2026-12-26 by Claude (user asked; verified live: Orlistat note + link opens fold, Female kit shows Garcinia + Slimtox, Diaboglob shows none, phone 390px OK)
+Push from dump/work (its sehat-product.liquid was a fresh live pull on 2026-12-26 + these changes only):
+- snippets/sehat-disclaimer.liquid   NEW. Disclaimer text per product from the "Product Disclaimer" doc (finalised tab), with the team's changes: Slimtox = women, LeanRoutine = men, Thyrostatin for men too, Boldup + Orlistat = "Prescription medicine" (prescription packed with the order + sent on WhatsApp), Boldup also warns about nitrate medicines.
+- sections/sehat-product.liquid      short disclaimer line under the buy buttons ("Read full disclaimer" opens the fold) + new "Disclaimer" fold after Delivery. Kits join their products' text; a kit with any product not in the doc shows nothing.
+No disclaimer shows yet for: Diaboglob, Zencal D3K2, Aloezy, Shilajit Honey Sticks, Shilajit Resin, ShaktiSurge kit, Shilajit Sticks kit (not in the doc).
+Backup of the live section before: shopify-theme/backups/2026-12-26-disclaimer/sections/sehat-product.liquid
+Push order: snippet first, then section.
+- Push: shopify theme push --store 0ec320-gj --theme 190038212911 --allow-live --path dump/work --only snippets/sehat-disclaimer.liquid --only sections/sehat-product.liquid --nodelete
+Check after push: /products/orlistat-60-mg shows the line under Buy; the link opens Disclaimer. /products/diaboglob shows neither.
+Styling (same push): note = stone panel (#faf7f4, hairline border, 14px radius) with bold label + red "Read full disclaimer" link and down chevron. Click opens the fold through the accordion (animated), waits 420 ms if another fold was open (it shuts and moves this one up), scrolls the fold to just under the sticky header, focuses its summary, short red ring flash. Fold: label as small heading, kit products split by hairlines, common paragraph smaller under a hairline.
+No product metafield was reused: none free for text (Subtitle 9 products, Tagline 23, Product FAQs 22; only "Google: Custom Product" is unused and it is true/false). Text stays in snippets/sehat-disclaimer.liquid.
+2026-12-26 follow-up PUSHED by Claude (user asked, verified live on Boldup 100): red ring flash removed (it looked like a focus box and left a peach line fading on the divider); focus moves to the fold only for keyboard use. Inner label heading gone: label is now bold inline at the start of the first paragraph ("Prescription medicine. Sold only with..."). Disclaimer body 14px muted; closing legal paragraph smaller, no extra line above it.

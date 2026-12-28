@@ -1,3 +1,6 @@
+// One set of risk bands for everything: the risk label, report title and text, products and timeline.
+const quizRiskBand = (score) => (score <= 30 ? 'critical' : score <= 60 ? 'high' : score <= 84 ? 'moderate' : 'low');
+
 const questionnaireConfig = {
     uiStrings: {
         en: {
@@ -242,25 +245,25 @@ const questionnaireConfig = {
     },
   },
   femaleGeneralTimeline: {
-    '<25': [
+    'critical': [
       { month: 'Month 1', timelineDesc: 'Cycle begins to respond' },
       { month: 'Month 2', timelineDesc: 'Periods become more predictable' },
       { month: 'Month 3', timelineDesc: 'Regular cycles (within 3–5 days)' },
       { month: 'Month 6', timelineDesc: 'Smooth and timely cycles' },
     ],
-    '25-60': [
+    'high': [
       { month: 'Month 1', timelineDesc: 'Mild improvement in cycle timing' },
       { month: 'Month 2', timelineDesc: 'Cycles more predictable' },
       { month: 'Month 3', timelineDesc: 'Periods regular and lighter' },
       { month: 'Month 6', timelineDesc: 'Healthy cycle pattern maintained' },
     ],
-    '61-80': [
+    'moderate': [
       { month: 'Month 1', timelineDesc: 'Slight improvement in timing' },
       { month: 'Month 2', timelineDesc: 'Regular and balanced cycles' },
       { month: 'Month 3', timelineDesc: 'Fully predictable periods' },
       { month: 'Month 6', timelineDesc: 'Cycles easy and on time' },
     ],
-    '81+': [
+    'low': [
       { month: 'Month 1', timelineDesc: 'Cycles stay smooth and regular' },
       { month: 'Month 2', timelineDesc: 'Healthy rhythm continues' },
       { month: 'Month 3', timelineDesc: 'Consistent and healthy periods' },
@@ -268,25 +271,25 @@ const questionnaireConfig = {
     ],
   },
   hormonalTimelineByScore: {
-    '<25': [
+    'critical': [
       { month: 'Month 1', timelineDesc: 'Slight improvement in Acne, mood, and bloating' },
       { month: 'Month 2', timelineDesc: 'Slow growth of facial hair, better skin' },
       { month: 'Month 3', timelineDesc: 'Skin clears, improvement in mood, weight shifts' },
       { month: 'Month 6', timelineDesc: 'Balanced hormones, stable weight and energy' },
     ],
-    '25-60': [
+    'high': [
       { month: 'Month 1', timelineDesc: 'Mood steadier, acne reduces' },
       { month: 'Month 2', timelineDesc: 'Facial hair slows, emotional stability' },
       { month: 'Month 3', timelineDesc: 'Skin texture better, weight balanced' },
       { month: 'Month 6', timelineDesc: 'No mood swings, better skin and stamina' },
     ],
-    '61-80': [
+    'moderate': [
       { month: 'Month 1', timelineDesc: 'Mild bloating or acne relief' },
       { month: 'Month 2', timelineDesc: 'Mood and hair improve' },
       { month: 'Month 3', timelineDesc: 'Hormones steady, body feels lighter' },
       { month: 'Month 6', timelineDesc: 'Balanced energy and skin' },
     ],
-    '81+': [
+    'low': [
       { month: 'Month 1', timelineDesc: 'Stable mood and acne' },
       { month: 'Month 2', timelineDesc: 'High energy, clear skin' },
       { month: 'Month 3', timelineDesc: 'Hormones stay balanced' },
@@ -294,25 +297,25 @@ const questionnaireConfig = {
     ],
   },
   pmsTimelineByScore: {
-    '<25': [
+    'critical': [
       { month: 'Month 1', timelineDesc: 'Cramp relief begins, energy rises' },
       { month: 'Month 2', timelineDesc: 'PMS and heaviness reduce' },
       { month: 'Month 3', timelineDesc: 'Mild Cramps, periods more comfortable' },
       { month: 'Month 6', timelineDesc: 'PMS barely noticeable' },
     ],
-    '25-60': [
+    'high': [
       { month: 'Month 1', timelineDesc: 'Pain and bloating ease' },
       { month: 'Month 2', timelineDesc: 'PMS improves' },
       { month: 'Month 3', timelineDesc: 'Rare cramps, better focus' },
       { month: 'Month 6', timelineDesc: 'PMS gone or minimal' },
     ],
-    '61-80': [
+    'moderate': [
       { month: 'Month 1', timelineDesc: 'Lighter periods, less discomfort' },
       { month: 'Month 2', timelineDesc: 'Very mild PMS' },
       { month: 'Month 3', timelineDesc: 'Pain-free periods' },
       { month: 'Month 6', timelineDesc: 'PMS-free cycles' },
     ],
-    '81+': [
+    'low': [
       { month: 'Month 1', timelineDesc: 'No bloating or pain' },
       { month: 'Month 2', timelineDesc: 'Zero PMS signs' },
       { month: 'Month 3', timelineDesc: 'Sustained relief' },
@@ -320,25 +323,25 @@ const questionnaireConfig = {
     ],
   },
   vaginalHealthTimelineByScore: {
-    '<25': [
+    'critical': [
       { month: 'Month 1', timelineDesc: 'Itching and discharge reduce' },
       { month: 'Month 2', timelineDesc: 'Discharge and odor improve' },
       { month: 'Month 3', timelineDesc: 'Vaginal comfort improves further' },
       { month: 'Month 6', timelineDesc: 'Long-term freshness and balance' },
     ],
-    '25-60': [
+    'high': [
       { month: 'Month 1', timelineDesc: 'Discharge and irritation reduce' },
       { month: 'Month 2', timelineDesc: 'Odor fades, pH improves' },
       { month: 'Month 3', timelineDesc: 'No abnormal discharge' },
       { month: 'Month 6', timelineDesc: 'Consistent freshness and balance' },
     ],
-    '61-80': [
+    'moderate': [
       { month: 'Month 1', timelineDesc: 'Occasional itching improves' },
       { month: 'Month 2', timelineDesc: 'No odor or discomfort' },
       { month: 'Month 3', timelineDesc: 'Clean and balanced hygiene' },
       { month: 'Month 6', timelineDesc: 'pH maintained, no discharge issues' },
     ],
-    '81+': [
+    'low': [
       { month: 'Month 1', timelineDesc: 'Clean, fresh, and balanced' },
       { month: 'Month 2', timelineDesc: 'No complaints' },
       { month: 'Month 3', timelineDesc: 'Hygiene feels natural' },
@@ -346,25 +349,25 @@ const questionnaireConfig = {
     ],
   },
   estrogenPCOSTimelineByScore: {
-    '<25': [
+    'critical': [
       { month: 'Month 1', timelineDesc: 'Bloating and soreness lessen' },
       { month: 'Month 2', timelineDesc: 'Ovulation symptoms reappear' },
       { month: 'Month 3', timelineDesc: 'Ovulation becomes regular' },
       { month: 'Month 6', timelineDesc: 'Improved symptoms of PCOS ' },
     ],
-    '25-60': [
+    'high': [
       { month: 'Month 1', timelineDesc: 'Hormonal swelling reduces' },
       { month: 'Month 2', timelineDesc: 'Better mid-cycle flow' },
       { month: 'Month 3', timelineDesc: 'Hormone profile improves' },
       { month: 'Month 6', timelineDesc: 'PCOS signs well-managed' },
     ],
-    '61-80': [
+    'moderate': [
       { month: 'Month 1', timelineDesc: 'Estrogen balance starts' },
       { month: 'Month 2', timelineDesc: 'Ovulation clearer' },
       { month: 'Month 3', timelineDesc: 'Hormones self-regulate' },
       { month: 'Month 6', timelineDesc: 'Stable and symptom-free' },
     ],
-    '81+': [
+    'low': [
       { month: 'Month 1', timelineDesc: 'Estrogen under control' },
       { month: 'Month 2', timelineDesc: 'Balanced cycle maintained' },
       { month: 'Month 3', timelineDesc: 'Hormonal rhythm stable' },
@@ -439,12 +442,7 @@ const questionnaireConfig = {
       'Add seeds and healthy fats like ghee or nuts',
     ],
   },
-  getRiskType: (healthScore) => {
-    if (healthScore <= 30) return "Critical Risk";
-    if (healthScore > 30 && healthScore <= 60) return "High Risk";
-    if (healthScore > 60 && healthScore <= 84) return "Moderate Risk";
-    return "Low Risk";
-  },
+  getRiskType: (healthScore) => ({ critical: "Critical Risk", high: "High Risk", moderate: "Moderate Risk", low: "Low Risk" })[quizRiskBand(healthScore)],
   calculateScore: (allAnswers, userInfo, config) => {
     let totalScore = 0;
     for (const groupKey in allAnswers) {
@@ -475,12 +473,13 @@ const questionnaireConfig = {
     };
 
     let baseProductKeys = [];
-    if (score < 25) {
-      baseProductKeys = ['HER_MENSES', 'ESTROGEN_BALANCE', 'D3K2'];
-    } else if (score >= 25 && score <= 60) {
-      baseProductKeys = ['HER_MENSES', 'ESTROGEN_BALANCE', 'D3K2'];
-    } else if (score >= 61 && score <= 80) {
-      baseProductKeys = ['HER_MENSES', 'ESTROGEN_BALANCE', 'D3K2'];
+    const band = quizRiskBand(score);
+    if (band === 'critical') {
+      baseProductKeys = ['HER_MENSES', 'D3K2'];
+    } else if (band === 'high') {
+      baseProductKeys = ['HER_MENSES', 'D3K2'];
+    } else if (band === 'moderate') {
+      baseProductKeys = ['HER_MENSES', 'D3K2'];
     } else {
       baseProductKeys = ['D3K2'];
     }
@@ -511,12 +510,6 @@ const questionnaireConfig = {
     return allKeys.map((key) => productDatabase[key]).filter(Boolean);
   },
   resultRules: (score, allAnswers, config, userInfo) => {
-    const getScoreBracket = (s) => {
-      if (s < 25) return '<25';
-      if (s <= 60) return '25-60';
-      if (s <= 80) return '61-80';
-      return '81+';
-    };
     const getAnswerText = (groupKey, questionIndex) => {
       const answer = (allAnswers[groupKey] || [])[questionIndex];
       if (!answer) return '';
@@ -528,11 +521,11 @@ const questionnaireConfig = {
       return Array.isArray(answer.text) ? answer.text : [answer.text];
     };
 
-    const bracket = getScoreBracket(score);
+    const bracket = quizRiskBand(score);
     let baseIssue = '';
-    if (score < 25) baseIssue = 'Critical Hormonal Disturbance';
-    else if (score <= 60) baseIssue = 'High Hormonal Disturbance';
-    else if (score <= 80) baseIssue = 'Mild Hormonal Disturbance';
+    if (bracket === 'critical') baseIssue = 'Critical Hormonal Disturbance';
+    else if (bracket === 'high') baseIssue = 'High Hormonal Disturbance';
+    else if (bracket === 'moderate') baseIssue = 'Mild Hormonal Disturbance';
     else baseIssue = 'Good Hormonal Health';
 
     let lifestyleConditions = getAnswerArray('lifestyle', 4);
@@ -558,9 +551,9 @@ const questionnaireConfig = {
     }
 
     let baseText = '';
-    if (score < 25) baseText = 'Severe hormonal imbalance with disrupted menstrual health';
-    else if (score <= 60) baseText = 'Moderate Hormonal imbalance (if untreated, may disrupt fertility)';
-    else if (score <= 80) baseText = 'Slight hormonal irregularities triggered by lifestyle, stress or nutritional deficiency';
+    if (bracket === 'critical') baseText = 'Severe hormonal imbalance with disrupted menstrual health';
+    else if (bracket === 'high') baseText = 'Moderate Hormonal imbalance (if untreated, may disrupt fertility)';
+    else if (bracket === 'moderate') baseText = 'Slight hormonal irregularities triggered by lifestyle, stress or nutritional deficiency';
     else baseText = 'No major hormonal or PMS issue detected. Continue maintaining hormonal and menstrual wellness.';
 
     let conditionTextHTML = `<p>${baseText}</p>`;

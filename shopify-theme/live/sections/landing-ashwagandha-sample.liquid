@@ -564,35 +564,32 @@
     const seenKey = 'vfOfferSeen';
     let replaying = false;
 
-    // Tracking: UTM on every outbound button, and a select_content event on click
+    // Clarity custom events (Clarity is loaded by the landing layout). The names show up in Clarity's filters.
+    const track = (name) => { if (typeof window.clarity === 'function') window.clarity('event', name); };
+
+    // Our own links keep the visitor's source and medium (e.g. qr / poster_qr) and add which button was
+    // tapped. Outside sites (YouTube, Instagram, LinkedIn) get no UTM. Every tap is a Clarity event.
     root.querySelectorAll('[data-vf-track]').forEach((link) => {
       const placement = link.dataset.vfId;
       const url = new URL(link.href);
-      if (url.protocol === 'http:' || url.protocol === 'https:') {
-        url.searchParams.set('utm_source', 'sehatup');
-        url.searchParams.set('utm_medium', 'landing_video');
+      if (/(^|\.)sehatup\.com$/.test(url.hostname) || url.hostname === window.location.hostname) {
+        url.searchParams.set('utm_source', params.get('utm_source') || 'sehatup');
+        url.searchParams.set('utm_medium', params.get('utm_medium') || 'landing_video');
         url.searchParams.set('utm_campaign', campaign);
         url.searchParams.set('utm_content', placement);
         link.href = url.href;
       }
-      link.addEventListener('click', () => {
-        if (typeof window.gtag === 'function') {
-          window.gtag('event', 'select_content', {
-            content_type: 'landing_video',
-            content_id: placement,
-            link_url: link.href
-          });
-        }
-      });
+      link.addEventListener('click', () => track('tap_' + placement));
     });
 
     if (stripClose && strip) {
-      stripClose.addEventListener('click', () => { strip.hidden = true; });
+      stripClose.addEventListener('click', () => { strip.hidden = true; track('strip_closed'); });
     }
 
     if (cardClose && card) {
       cardClose.addEventListener('click', () => {
         card.hidden = true;
+        track('popup_closed');
         sessionStorage.setItem(seenKey, '1');
       });
     }
@@ -620,6 +617,7 @@
         if (window.__vfAllowLeave || !armed) return;
         history.pushState({ vfGuard: true }, '', window.location.href);
         guard.hidden = false;
+        track('exit_guard_shown');
       });
     }
     if (guard && guardLeave) {
@@ -652,6 +650,24 @@
       });
     }
 
+    // Watch tracking for Clarity: video_play once, video_10 / 20 / ... / 100 as each 10% is passed,
+    // video_sound_on the first time sound is on. The furthest point is also a custom tag (video_watched),
+    // so recordings can be filtered by how much was watched. Skipping ahead counts as watched.
+    let played = false, soundOn = false, reached = 0;
+    video.addEventListener('play', () => { if (!played) { played = true; track('video_play'); } });
+    video.addEventListener('volumechange', () => { if (!video.muted && !soundOn) { soundOn = true; track('video_sound_on'); } });
+    const watch = () => {
+      const pct = video.ended ? 100 : video.duration ? (video.currentTime / video.duration) * 100 : 0;
+      [10, 20, 30, 40, 50, 60, 70, 80, 90, 100].forEach((m) => {
+        if (pct < m || reached >= m) return;
+        reached = m;
+        track('video_' + m);
+        if (typeof window.clarity === 'function') window.clarity('set', 'video_watched', String(m));
+      });
+    };
+    video.addEventListener('timeupdate', watch);
+    video.addEventListener('ended', watch);
+
     // Keep the sound button in step with the video (native controls can change it too).
     const syncSound = () => {
       if (!sound) return;
@@ -674,6 +690,7 @@
         if (replaying || video.ended || video.currentTime < offerAt) return;
         card.hidden = false;
         sessionStorage.setItem(seenKey, '1');
+        track('popup_shown');
         video.removeEventListener('timeupdate', showCard);
       };
       video.addEventListener('timeupdate', showCard);

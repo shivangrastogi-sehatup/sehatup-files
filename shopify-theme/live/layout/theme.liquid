@@ -12,39 +12,74 @@
     <meta charset="utf-8">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
 
-    {%- comment -%} OpenAI Pixel - setup script. One per page, as high in <head> as possible. {%- endcomment -%}
-    <script>!function(w,d,s,u){if(w.oaiq)return;var q=function(){q.q.push(arguments)};q.q=[];w.oaiq=q;var j=d.createElement(s);j.async=1;j.src=u;var f=d.getElementsByTagName(s)[0];f.parentNode.insertBefore(j,f)}(window,document,"script","https://bzrcdn.openai.com/sdk/oaiq.min.js");oaiq("init",{pixelId:"6YvDyuZQsPeKJ7bhguTQEB",debug:true});</script>
+    <script>
+      (function (w, d) {
+        var q = [], done = false;
+        function run() { if (done) return; done = true; q.splice(0).forEach(function (f) { try { f(); } catch (e) {} }); }
+        w.sehatLater = function (f) { if (done) f(); else q.push(f); };
+        ['scroll', 'pointerdown', 'keydown', 'touchstart'].forEach(function (e) { w.addEventListener(e, run, { once: true, passive: true }); });
+        function soon() { setTimeout(run, 4000); }
+        if (d.readyState === 'loading') d.addEventListener('DOMContentLoaded', soon); else soon();
+      })(window, document);
+    </script>
+    
+    <script>
+      (function (w, d) {
+        var q = [], done = false;
+        function fire() { if (done) return; done = true; w.removeEventListener('scroll', check); q.splice(0).forEach(function (f) { try { f(); } catch (e) {} }); }
+        function check() {
+          {%- if template.name == 'blog' or template.name == 'article' -%}if (w.scrollY > 0) fire(); return;{%- endif -%}
+          var first = d.querySelector('#MainContent > .shopify-section:not(.fpv-section)');
+          if (!first) { if (w.scrollY > 0) fire(); return; }
+          if (w.scrollY > 0 && first.getBoundingClientRect().bottom < w.innerHeight * 0.5) fire();
+        }
+        w.sehatAfterHero = function (f) { if (done) f(); else q.push(f); };
+        function start() {
+          w.addEventListener('scroll', check, { passive: true });
+          check();
+          setTimeout(function () { if (d.documentElement.scrollHeight <= w.innerHeight + 4) fire(); }, 6000);
+        }
+        if (d.readyState === 'loading') d.addEventListener('DOMContentLoaded', start); else start();
+      })(window, document);
+    </script>
+
+    <script>!function(w,d,s,u){if(w.oaiq)return;var q=function(){q.q.push(arguments)};q.q=[];w.oaiq=q;w.sehatLater(function(){var j=d.createElement(s);j.async=1;j.src=u;d.head.appendChild(j)})}(window,document,"script","https://bzrcdn.openai.com/sdk/oaiq.min.js");oaiq("init",{pixelId:"6YvDyuZQsPeKJ7bhguTQEB"});</script>
 
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="theme-color" content="">
     <link rel="canonical" href="{{ canonical_url }}">
 
     {%- if settings.favicon != blank -%}
-      <link rel="icon" type="image/png" href="{{ settings.favicon | image_url: width: 32, height: 32 }}">
+      <link rel="icon" type="image/png" sizes="32x32" href="{{ settings.favicon | image_url: width: 32, height: 32 }}">
+      <link rel="icon" type="image/png" sizes="48x48" href="{{ settings.favicon | image_url: width: 48, height: 48 }}">
+      <link rel="icon" type="image/png" sizes="96x96" href="{{ settings.favicon | image_url: width: 96, height: 96 }}">
+      <link rel="icon" type="image/png" sizes="192x192" href="{{ settings.favicon | image_url: width: 192, height: 192 }}">
+      <link rel="apple-touch-icon" sizes="180x180" href="{{ settings.favicon | image_url: width: 180, height: 180 }}">
     {%- endif -%}
 
     {%- unless settings.type_header_font.system? and settings.type_body_font.system? -%}
-      <link rel="preconnect" href="https://fonts.shopifycdn.com" crossorigin>
     {%- endunless -%}
 
     <title>
       {{ page_title }}
       {%- if current_tags %} &ndash; tagged "{{ current_tags | join: ', ' }}"{% endif -%}
       {%- if current_page != 1 %} &ndash; Page {{ current_page }}{% endif -%}
-      {%- comment -%}
-        The store name is the legal name ("SEHATUP WELLNESS PRIVATE LIMITED"),
-        which made every title on the site end in it and run past what Google
-        shows. Append the brand instead, and only when the title lacks it.
-      {%- endcomment -%}
+      
       {%- assign title_lc = page_title | downcase -%}
       {%- unless title_lc contains 'sehatup' %} &ndash; sehatUP{% endunless -%}
     </title>
 
-    {% if page_description %}
-      <meta name="description" content="{{ page_description | escape }}">
+    {%- liquid
+      assign meta_desc = page_description
+      if product and meta_desc contains '[description]'
+        assign meta_desc = product.description | split: '[/description]' | first | remove: '[description]' | replace: '<', ' <' | strip_html | replace: '&nbsp;', ' ' | replace: '&amp;', '&' | split: ' ' | join: ' ' | truncate: 160
+      endif
+    -%}
+    {% if meta_desc %}
+      <meta name="description" content="{{ meta_desc | escape }}">
     {% endif %}
 
-    {% render 'meta-tags', page_description: page_description, page_title: page_title %}
+    {% render 'meta-tags', page_description: meta_desc, page_title: page_title %}
 
     {% render 'sehatup-attribution' %}
 
@@ -67,12 +102,12 @@
       breaks the rel prev/next sequence for crawlers. There is no setting for
       it, so the string is patched on the way out.
 
-      Scoped to /blogs/ so nothing else in the blob is touched, and the filter
+      Scoped to /blogs/ and /collections/ (same Shopify output on collection page 2) so nothing else in the blob is touched, and the filter
       is a no-op on every other page.
       ponytail: string surgery on a Shopify-owned blob. If analytics or the
       theme editor ever misbehave on blog pages, drop the filter first.
     {%- endcomment -%}
-    {%- if request.path contains '/blogs/' -%}
+    {%- if request.path contains '/blogs/' or request.path contains '/collections/' -%}
       {{ content_for_header | replace: '?page=1"', '"' }}
     {%- else -%}
       {{ content_for_header }}
@@ -87,8 +122,7 @@
     {% style %}
       {{ settings.type_body_font | font_face: font_display: 'swap' }}
       {{ body_font_bold | font_face: font_display: 'swap' }}
-      {{ body_font_italic | font_face: font_display: 'swap' }}
-      {{ body_font_bold_italic | font_face: font_display: 'swap' }}
+      
       {{ settings.type_header_font | font_face: font_display: 'swap' }}
 
       {% for scheme in settings.color_schemes -%}
@@ -292,15 +326,17 @@
       }
     {% endstyle %}
 
-    {{ 'base.css' | asset_url | stylesheet_tag }}
+    {%- render 'base-css' -%}
     <link rel="stylesheet" href="{{ 'component-cart-items.css' | asset_url }}" media="print" onload="this.media='all'">
 
     {%- if settings.cart_type == 'drawer' -%}
-      {{ 'component-cart-drawer.css' | asset_url | stylesheet_tag }}
-      {{ 'component-cart.css' | asset_url | stylesheet_tag }}
-      {{ 'component-totals.css' | asset_url | stylesheet_tag }}
-      {{ 'component-price.css' | asset_url | stylesheet_tag }}
-      {{ 'component-discounts.css' | asset_url | stylesheet_tag }}
+      
+      <style>cart-drawer.drawer:not(.active) { position: fixed; visibility: hidden; }</style>
+      <link rel="stylesheet" href="{{ 'component-cart-drawer.css' | asset_url }}" media="print" onload="this.media='all'">
+      <link rel="stylesheet" href="{{ 'component-cart.css' | asset_url }}" media="print" onload="this.media='all'">
+      <link rel="stylesheet" href="{{ 'component-totals.css' | asset_url }}" media="print" onload="this.media='all'">
+      <link rel="stylesheet" href="{{ 'component-price.css' | asset_url }}" media="print" onload="this.media='all'">
+      <link rel="stylesheet" href="{{ 'component-discounts.css' | asset_url }}" media="print" onload="this.media='all'">
     {%- endif -%}
 
     {%- unless settings.type_body_font.system? -%}
@@ -329,13 +365,8 @@
         document.documentElement.classList.add('shopify-design-mode');
       }
     </script>
-    {% if template.name == 'product' or template.name == 'cart' %}
       {% render 'sr-checkout' %}
-    {% endif %}
     <script>
-      function getUserTimezone() {
-        return Intl.DateTimeFormat().resolvedOptions().timeZone;
-      }
       function renderButton(showShiprocketCheckout) {
         let modifiedCSS = '';
         if (showShiprocketCheckout) {
@@ -353,14 +384,24 @@
         styleElement.textContent = modifiedCSS;
         document.head.appendChild(styleElement);
       }
-      function checkAndSetButtonVisibility() {
-        const indiaTimezones = ['Asia/Kolkata', 'Asia/Calcutta'];
-        const userTimezone = getUserTimezone();
-        const isIndia = indiaTimezones.includes(userTimezone);
-        renderButton(isIndia);
-      }
-      checkAndSetButtonVisibility();
+      // Fastrr checkout for every visitor. It used to show only when the phone's timezone was India, so
+      // shoppers whose browser reported another zone got Shopify's own checkout, with no UTM on the order.
+      renderButton(true);
     </script>
+
+    <!-- Google tag (gtag.js) -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=AW-17286427346">
+    </script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){dataLayer.push(arguments);}
+      gtag('js', new Date());
+
+      gtag('config', 'AW-17286427346');
+    </script>
+
+    <!-- add to cart tracking -->
+    <script src="{{ 'add-to-cart-tracking.js' | asset_url }}" defer="defer"></script>
 
     <script type="text/javascript">
       (function (c, l, a, r, i, t, y) {
@@ -369,11 +410,12 @@
           function () {
             (c[a].q = c[a].q || []).push(arguments);
           };
-        t = l.createElement(r);
-        t.async = 1;
-        t.src = 'https://www.clarity.ms/tag/' + i;
-        y = l.getElementsByTagName(r)[0];
-        y.parentNode.insertBefore(t, y);
+        c.sehatLater(function () {
+          t = l.createElement(r);
+          t.async = 1;
+          t.src = 'https://www.clarity.ms/tag/' + i;
+          l.head.appendChild(t);
+        });
       })(window, document, 'clarity', 'script', 'tvlois2qku');
     </script>
 
@@ -519,7 +561,7 @@
       @media (min-width: 3840px) { :root { --sz: 2.4; } }
       @media (min-width: 1414px) {
         body #MainContent :is(.hdr__inner, .htr__inner, .hfq__inner, .hkt__inner, .spg__in, .care-kits-container, .blog-container) { max-width: calc(90vw / var(--sz) + 48px) !important; }
-        body #MainContent :is(.hcp__in, .hcn__in, .hfd__in, .hfc__inner, .ftr--page [class*="ftr-inner-"]) { max-width: calc(90vw / var(--sz)) !important; }
+        body #MainContent :is(.hcp__in, .hcn__in, .hgd__in, .hfd__in, .hfc__inner, .ftr--page [class*="ftr-inner-"]) { max-width: calc(90vw / var(--sz)) !important; }
         body #MainContent .hin__in { max-width: 90vw !important; }
         body #MainContent .hj__inner { max-width: calc(90vw + 48px) !important; }
       }
@@ -579,6 +621,7 @@
         body #MainContent .hfq__q { padding: 15px 2px !important; font-size: 15.5px !important; }
       }
     </style>
+    {%- render 'product-image-bg' -%}
   </head>
 
   <body class="gradient{% if settings.animations_hover_elements != 'none' %} animate--hover-{{ settings.animations_hover_elements }}{% endif %}">

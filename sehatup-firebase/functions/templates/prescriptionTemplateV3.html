@@ -476,15 +476,54 @@
         /* Advice Grid */
         /* Advice Section Redesign */
         .advice-section {
-            margin-top: 25px;
-            margin-bottom: 30px;
+            margin-top: 22px;
+            margin-bottom: 0;
         }
 
         .advice-header {
             display: flex;
             align-items: center;
             gap: 15px;
-            margin-bottom: 20px;
+            margin-bottom: 10px;
+            break-after: avoid;
+            page-break-after: avoid;
+        }
+
+        /* Tests advised */
+        .tests-list {
+            column-count: 2;
+            column-gap: 40px;
+            list-style: none;
+            counter-reset: test;
+            padding: 0;
+            margin: 0;
+        }
+
+        .tests-list.single {
+            column-count: 1;
+        }
+
+        .tests-list li {
+            counter-increment: test;
+            display: flex;
+            align-items: baseline;
+            gap: 10px;
+            font-size: 12px;
+            font-weight: 600;
+            color: #111827;
+            line-height: 1.4;
+            padding: 7px 0;
+            border-bottom: 1px solid #F1F5F9;
+            break-inside: avoid;
+            page-break-inside: avoid;
+        }
+
+        .tests-list li::before {
+            content: counter(test, decimal-leading-zero);
+            font-size: 9px;
+            font-weight: 700;
+            color: #F12F46;
+            min-width: 14px;
         }
 
         .advice-header h2 {
@@ -503,13 +542,18 @@
             flex-grow: 1;
         }
 
+        /* Columns, not a grid: items flow top to bottom and the two columns
+           balance by text length, so long and short lines leave no gaps. */
         .advice-list {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 12px 40px;
+            column-count: 2;
+            column-gap: 40px;
             list-style: none;
             padding: 0;
             margin: 0;
+        }
+
+        .advice-list.single {
+            column-count: 1;
         }
 
         .advice-list li {
@@ -517,7 +561,10 @@
             color: #4B5563;
             line-height: 1.5;
             position: relative;
-            padding-left: 20px;
+            padding-left: 16px;
+            margin-bottom: 7px;
+            break-inside: avoid;
+            page-break-inside: avoid;
         }
 
         .advice-list li::before {
@@ -631,11 +678,6 @@
 
         .med-table thead {
             display: table-header-group;
-        }
-
-        .advice-section {
-            page-break-inside: avoid;
-            break-inside: avoid;
         }
 
         .signature-row {
@@ -762,17 +804,31 @@
         </table>
     </div>
 
-    <div style="font-size: 10.5px; font-weight: 400; color: #1E293B; margin-top: 0px; margin-bottom: 20px; padding: 0 5px;">
+    <div style="font-size: 10.5px; font-weight: 400; color: #1E293B; margin-top: 0px; margin-bottom: 0; padding: 0 5px;">
         M-A-E-N: Morning - Afternoon - Evening - Night
     </div>
 
-    {{#if guidelines}}
-    <div class="advice-section" style="margin-top: 30px; display: block !important;">
+    {{#if recommendedTests}}
+    <div class="advice-section tests-section">
         <div class="advice-header">
-            <h2 style="font-size: 18px; font-weight: 700; color: #111827; text-transform: none; letter-spacing: normal;">Lifestyle & Dietary Guidelines</h2>
+            <h2>Tests Advised</h2>
             <div class="line"></div>
         </div>
-        <ul class="advice-list">
+        <ol class="tests-list{{#if (eq (len recommendedTests) 1)}} single{{/if}}">
+            {{#each recommendedTests}}
+            <li>{{this}}</li>
+            {{/each}}
+        </ol>
+    </div>
+    {{/if}}
+
+    {{#if guidelines}}
+    <div class="advice-section">
+        <div class="advice-header">
+            <h2>Lifestyle & Dietary Guidelines</h2>
+            <div class="line"></div>
+        </div>
+        <ul class="advice-list{{#if (eq (len guidelines) 1)}} single{{/if}}">
             {{#each guidelines}}
             <li>{{this}}</li>
             {{/each}}
@@ -781,7 +837,7 @@
     {{/if}}
 
 
-    <div class="signature-row" style="display: flex; {{#if (eq (len doctors) 1)}}justify-content: flex-start;{{else}}justify-content: space-between;{{/if}} align-items: flex-start; margin-top: 15px; text-align: center; gap: 20px;">
+    <div class="signature-row" style="display: flex; {{#if (eq (len doctors) 1)}}justify-content: flex-start;{{else}}justify-content: space-between;{{/if}} align-items: flex-start; margin-top: 24px; text-align: center; gap: 20px;">
         {{#each doctors}}
         <div class="sig-item" style="{{#if (eq (len ../doctors) 1)}}flex: 0 1 auto;{{else if (eq (len ../doctors) 2)}}flex: 0 1 auto;{{else}}flex: 1;{{/if}} min-width: 0; text-align: center;">
             <div style="min-height: 55px; display: flex; justify-content: center; align-items: center; margin-bottom: 8px;">

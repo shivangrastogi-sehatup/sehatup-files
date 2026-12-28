@@ -7,13 +7,15 @@
   Fields:
     use          one short "how to take it" line
     items        for a kit: the handles of the products inside, comma separated
-    ingredients  the ingredients the store names for it, comma separated
+    ingredients  the key ingredients, comma separated
+    other        other ingredients shown under the key ones (e.g. Thyrostatin), comma separated
   A product that is not listed returns nothing, and callers fall back.
 {%- endcomment -%}
 {%- liquid
   assign use = ''
   assign items = ''
   assign ingredients = ''
+  assign other = ''
   case handle
     when 'p-e-e-d-integrated-kit'
       assign items = 'kern-drops,vaji-bati'
@@ -29,41 +31,57 @@
     when 'her-menses-hormoniherb-combo-natural-period-care-hormonal-wellness'
       assign items = 'harmen,tea-for-period-cramps'
     when 'kern-drops'
+      assign ingredients = 'Avena Sativa 2X,Damiana 2X,Ginseng 3X,Acidum Phosphoricum 6X,Sabal Serrulata 2X,Yohimbinum 2X,Agnus Castus 3X,Alcohol'
       assign use = 'Up to 20 drops in a little water, 2 to 3 times a day.'
     when 'vaji-bati'
+      assign ingredients = 'Ashwagandha Extract,Shilajit Purified,Safed Musli Extract,Fenugreek Extract,Kaunch Beej Extract,Gokhru Extract,Javitri Extract,Sidh Makardhwaj,Shatavari Extract,Talmakhana Extract'
       assign use = '1 to 2 tablets a day with lukewarm water.'
-      assign ingredients = 'Ashwagandha,Shilajit,Safed Musli'
     when 'ashwagandha-tablets'
+      assign ingredients = 'Withania somnifera (Ashwagandha)'
       assign use = '1 to 2 tablets a day with water, preferably after meals.'
     when 'pure-himalayan-shilajit-resin-20g'
+      assign ingredients = 'Shilajit Resin (Asphaltum punjabianum),Ashwagandha Extract (Withania somnifera),Safed Musli Extract (Chlorophytum borivilianum),Gokshura Extract (Tribulus terrestris),Kaunch (Mucuna pruriens),Saffron (Crocus sativus),Swarna Bhasma'
       assign use = 'One 250 mg serving a day with the spoon provided, on its own or in lukewarm milk or water.'
     when 'sehatup-shilajit-honey-sticks'
+      assign ingredients = 'Shilajit Resin (Asphaltum punjabianum),Honey (Apis mellifera)'
       assign use = '1 stick a day, on its own or mixed into warm water or milk.'
-      assign ingredients = 'Fulvic acid,Humic substances,Trace minerals'
     when 'garcenia-cambogia-drops'
+      assign ingredients = 'Garcinia Cambogia Q (Hydroxycitric Acid)'
       assign use = 'Follow the serving size on the label, preferably before meals.'
-      assign ingredients = 'HCA (hydroxycitric acid)'
     when 'slimtox-energy-tea'
+      assign ingredients = 'Green Tea Leaves (Camellia sinensis),Oolong Tea,Rooibos,Gymnema Sylvestre (Gurmar),Cinnamon (Dalchini),Pipli (Long Pepper),Ashwagandha,Tulsi (Holy Basil),Moringa,Turmeric,Ginger,Fennel (Saunf),Mint,Cardamom (Elaichi),Licorice (Mulethi),Lemongrass,Jasmine'
       assign use = '1 teaspoon in 150 ml of hot water for 5 minutes, in the morning or early afternoon, up to twice a day.'
     when 'leanroutine'
+      assign ingredients = 'Hibiscus,Garcinia Cambogia,Cinnamon,Tulsi,Valerian Root,Nettle,Anise Seed,Ginger,Turmeric,Senna Leaves,Arjun Bark,Star Anise,Coleus,Fenugreek,Rhododendron,Licorice,Cardamom'
       assign use = '1 tea bag in hot water for 3 to 4 minutes, in the evening.'
     when 'harmen'
+      assign ingredients = 'Apis Mellifica 3X,Arsenicum Album 3X,Belladonna 3X,Calcarea Carbonica 3X,Lilium Tigrinum 3X,Conium Maculatum 3X,Lac Caninum 6C,Iodium 3X,Hepar Sulphur 3X'
       assign use = '2 to 3 times during your monthly cycle, as your doctor advises.'
     when 'tea-for-period-cramps'
+      assign ingredients = 'Blue Pea Flower,Shatavari,Moringa,Nettle,Shankhpushpi,Punarnava,Manjishtha,Chamomile,Peppermint,Celery,Amla,Ginger,Turmeric,Cinnamon,Fennel,Cardamom,Fenugreek,Cumin'
       assign use = '1 teaspoon in 150 ml of hot water for 5 minutes, up to twice a day.'
     when 'orlistat-60-mg'
+      assign ingredients = 'Orlistat 60 mg USP'
       assign use = '1 capsule with each main meal that contains fat, up to 3 a day.'
     when 'diaboglob'
+      assign ingredients = 'Swertia Chirata 1X,Momordica Charantia 1X,Cephalandra Indica 1X,Chionanthus Virginica 1X,Gymnema Sylvestre 1X,Syzygium Jambolanum,Azadirachta Indica 1X,Acidum Phosphoricum 6X,Catharanthus Roseus 1X,Ocimum Sanctum 1X,Cinnamomum Zeylanicum 1X'
       assign use = '1 tablet twice a day, after breakfast and after dinner.'
     when 'vitamin-d3k2'
+      assign ingredients = 'Elemental Calcium,Magnesium,Zinc,Vitamin D3,Vitamin K2,Vitamin B12'
       assign use = '1 tablet a day with your morning or afternoon meal.'
     when 'thyrostatin-3x'
+      assign ingredients = 'Thyroidinum 3X'
+      assign other = 'Fucus Vesiculosus,Calcarea Phosphorica,Spongia Tosta'
       assign use = '1 tablet a day, or as your doctor prescribes.'
     when 'aloezy-intimate-foam-wash'
+      assign ingredients = 'Neem (Azadirachta indica) Leaf,Tulsi (Ocimum sanctum) Leaf,Haldi (Curcuma longa) Rhizome,Aloe Vera (Aloe barbadensis) Leaf,Manju Phal (Quercus infectoria) Fruit,Triphala Fruit,Fitkari (Alum),Laung (Eugenia aromatica),Glycerine (Brassica napus),Aqua Base'
       assign use = 'Apply a little to wet skin, then rinse off.'
-      assign ingredients = 'Neem,Manjuphal,Aloe vera,Tulsi'
-    when 'boldup-100', 'boldup-50-mg'
+    when 'boldup-100'
       assign use = '1 tablet 30 to 60 minutes before. Do not take more than the recommended dose in 24 hours.'
+      assign ingredients = 'Sildenafil Citrate 100 mg'
+    when 'boldup-50-mg'
+      assign use = '1 tablet 30 to 60 minutes before. Do not take more than the recommended dose in 24 hours.'
+      assign ingredients = 'Sildenafil Citrate 50 mg'
   endcase
   case field
     when 'use'
@@ -72,5 +90,7 @@
       echo items
     when 'ingredients'
       echo ingredients
+    when 'other'
+      echo other
   endcase
 -%}

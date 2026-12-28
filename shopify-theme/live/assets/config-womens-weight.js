@@ -1,3 +1,6 @@
+// One set of risk bands for everything: the risk label, report title and text, products and timeline.
+const quizRiskBand = (score) => (score <= 30 ? 'critical' : score <= 60 ? 'high' : score <= 84 ? 'moderate' : 'low');
+
 const _calculateAge = (dobString) => {
     if (!dobString) return 0;
     const dob = new Date(dobString);
@@ -42,6 +45,7 @@ const questionnaireConfig = {
             "welcome-title": "Welcome to the Women’s Weight & Metabolic Quiz!",
             "step-3-title": "Enter your body measurements for personalized health metrics.",
             "category": "Women's Weight Management",
+            "exit-rest": "most people never lose the weight.",
             "label-height": "Height (in cm):",
             "label-current-weight": "Current Weight (in kg):",
             "label-target-weight": "Target Weight (in kg):",
@@ -51,6 +55,7 @@ const questionnaireConfig = {
             "welcome-title": "महिला वज़न और मेटाबॉलिज़्म प्रश्नोत्तरी में आपका स्वागत है!",
             "step-3-title": "व्यक्तिगत स्वास्थ्य आंकड़ों के लिए अपने शरीर की माप दर्ज करें।",
             "category": "महिला वज़न प्रबंधन",
+            "exit-rest": "ज़्यादातर लोगों का वज़न कम नहीं हो पाता।",
             "label-height": "लंबाई (सेमी में):",
             "label-current-weight": "वर्तमान वज़न (किग्रा में):",
             "label-target-weight": "लक्ष्य वज़न (किग्रा में):",
@@ -390,7 +395,7 @@ const questionnaireConfig = {
         ],
     },
     conditionTimelineData: {
-        '<25': {
+        'critical': {
             "pcos/pcod": [
                 { month: "Month 1", timelineDesc: "Bloating, mood improve" },
                 { month: "Month 3", timelineDesc: "Cycles begin regulating" },
@@ -422,7 +427,7 @@ const questionnaireConfig = {
                 { month: "Month 6", timelineDesc: "Improved tone, weight, control over eating and energy, enhanced daily functioning." }
             ]
         },
-        '25-60': {
+        'high': {
             "pcos/pcod": [
                 { month: "Month 1", timelineDesc: "Period discomfort reduces" },
                 { month: "Month 3", timelineDesc: "Cycles get regular" },
@@ -454,7 +459,7 @@ const questionnaireConfig = {
                 { month: "Month 6", timelineDesc: "Noticeable inch loss, better metabolism, alertness, and physical ease." }
             ]
         },
-        '61-80': {
+        'moderate': {
             "pcos/pcod": [
                 { month: "Month 1", timelineDesc: "Acne, bloating ease" },
                 { month: "Month 3", timelineDesc: "Periods more predictable" },
@@ -486,7 +491,7 @@ const questionnaireConfig = {
                 { month: "Month 6", timelineDesc: "Better body tone, control over habits, lighter feeling." },
             ]
         },
-        '81+': {
+        'low': {
             "pcos/pcod": [
                 { month: "Month 1", timelineDesc: "Skin, mood stable" },
                 { month: "Month 3", timelineDesc: "Cycles consistent" },
@@ -519,12 +524,7 @@ const questionnaireConfig = {
             ]
         }
     },
-    getRiskType: (healthScore) => {
-        if (healthScore <= 30) return "Critical Risk";
-        if (healthScore > 30 && healthScore <= 60) return "High Risk";
-        if (healthScore > 60 && healthScore <= 84) return "Moderate Risk";
-        return "Low Risk";
-    },
+    getRiskType: (healthScore) => ({ critical: "Critical Risk", high: "High Risk", moderate: "Moderate Risk", low: "Low Risk" })[quizRiskBand(healthScore)],
     calculateScore: (allAnswers, userInfo) => {
         let totalAnswerScore = 0;
         for (const groupKey in allAnswers) {
@@ -545,21 +545,18 @@ const questionnaireConfig = {
         const selectedKeys = [];
         const hasPCOS = _hasAnswer(allAnswers, 'medical', 'PCOS/PCOD');
         const hasThyroid = _hasAnswer(allAnswers, 'medical', 'Thyroid disorder');
-        const hasBellyFat = _hasAnswer(allAnswers, 'lifestyle', 'Over weight') || _hasAnswer(allAnswers, 'lifestyle', 'Obese class');
-        const hasLowEnergy = _hasAnswer(allAnswers, 'medical', 'Fatigue') || _hasAnswer(allAnswers, 'medical', 'Stress');
 
-        if (score < 25) {
-            selectedKeys.push("ORLISTAT", "IGNITE", "METABOLIC_MULTI", "SLIMTOX_ENERGY_TEA");
+        const band = quizRiskBand(score);
+        if (band === 'critical') {
+            selectedKeys.push("ORLISTAT", "SLIMTOX_ENERGY_TEA");
             if (hasPCOS) selectedKeys.push("GARCINIA");
-        } else if (score <= 60) {
-            selectedKeys.push("IGNITE", "GARCINIA", "SLIMTOX_ENERGY_TEA", "METABOLIC_MULTI", "ORLISTAT");
+        } else if (band === 'high') {
+            selectedKeys.push("GARCINIA", "SLIMTOX_ENERGY_TEA", "ORLISTAT");
             if (hasThyroid) selectedKeys.push("THYROIDINUM");
-        } else if (score <= 80) {
-            selectedKeys.push("GARCINIA", "SLIMTOX_ENERGY_TEA", "METABOLIC_MULTI", "ORLISTAT");
-            if (hasBellyFat || hasLowEnergy) selectedKeys.push("IGNITE");
+        } else if (band === 'moderate') {
+            selectedKeys.push("GARCINIA", "SLIMTOX_ENERGY_TEA", "ORLISTAT");
         } else {
             selectedKeys.push("SLIMTOX_ENERGY_TEA");
-            if (hasLowEnergy) selectedKeys.push("METABOLIC_MULTI");
         }
 
         return [...new Set(selectedKeys)]
@@ -582,11 +579,12 @@ const questionnaireConfig = {
         if (medicalAnswersText.includes("thyroid disorder")) issueTitle += " + Thyroid Dysfunction";
 
         let conditionTextHTML = "";
-        if (score < 25) {
+        const band = quizRiskBand(score);
+        if (band === 'critical') {
             conditionTextHTML = "<p>Your health metrics indicate a need for major lifestyle changes and a sehatUP doctor-guided program.</p>";
-        } else if (score <= 60) {
+        } else if (band === 'high') {
             conditionTextHTML = "<p>You need focused lifestyle correction, balanced meals, and targeted support for your conditions.</p>";
-        } else if (score <= 80) {
+        } else if (band === 'moderate') {
             conditionTextHTML = "<p>You’re doing better, but still need discipline in eating habits and regular physical activity.</p>";
         } else {
             conditionTextHTML = "<p>Great job! Just focus on sustaining your healthy routine and staying consistent.</p>";
@@ -616,7 +614,7 @@ const questionnaireConfig = {
             });
         }
 
-        const scoreBracket = score < 25 ? '<25' : score <= 60 ? '25-60' : score <= 80 ? '61-80' : '81+';
+        const scoreBracket = band;
         const timelineData = config.conditionTimelineData;
         const timelinePartsMap = { "Month 1": [], "Month 3": [], "Month 6": [] };
 

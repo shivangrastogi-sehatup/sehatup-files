@@ -4968,6 +4968,8 @@ function PrescriptionComposer({ customer, prefillOverride, onPrefillConsumed }) 
     if (customer?.lifestyleAdvice) initial.push(customer.lifestyleAdvice);
     return initial.join('\n');
   });
+  // Tests advised: starts with one empty box; "+ Add test" adds more. Blanks are dropped on save.
+  const [tests, setTests] = useStateD(['']);
 
   // Load next Prescription ID on mount
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -5057,6 +5059,9 @@ function PrescriptionComposer({ customer, prefillOverride, onPrefillConsumed }) 
     if (prefillOverride.prescriptionTemplate !== undefined) setPrescriptionTemplate(prefillOverride.prescriptionTemplate || '');
     if (Array.isArray(prefillOverride.lifestyleChanges)) {
       setLifestyleAdvice(prefillOverride.lifestyleChanges.map(l => l.text || l).join('\n'));
+    }
+    if (Array.isArray(prefillOverride.recommendedTests)) {
+      setTests(prefillOverride.recommendedTests.length ? prefillOverride.recommendedTests : ['']);
     }
     if (Array.isArray(prefillOverride.recommendedProducts) && prefillOverride.recommendedProducts.length > 0) {
       setItems(prefillOverride.recommendedProducts.map(toItem));
@@ -5165,6 +5170,7 @@ function PrescriptionComposer({ customer, prefillOverride, onPrefillConsumed }) 
       if (customer?.lifestyleAdvice) initial.push(customer.lifestyleAdvice);
       setLifestyleAdvice(initial.join('\n'));
     }
+    setTests(['']);
 
     // Primary diagnosis
     if (customer?.primaryDiagnosis || customer?.doctorComments) {
@@ -5209,6 +5215,7 @@ function PrescriptionComposer({ customer, prefillOverride, onPrefillConsumed }) 
         consultationDate,
         followUpDate: followUpDate || null,
         lifestyleChanges: (lifestyleAdvice || '').split('\n').filter(l => l.trim()).map(text => ({ text })),
+        recommendedTests: tests.map(t => t.trim()).filter(Boolean),
         recommendedProducts: items.map(it => {
           let frequency;
           if (it.dosageType === 'drops') {
@@ -5454,6 +5461,26 @@ function PrescriptionComposer({ customer, prefillOverride, onPrefillConsumed }) 
                 <button type="button" className="btn sm ghost" onClick={() => {
                   setLifestyleAdvice(prev => (prev || '') + '\n');
                 }}><Icon name="plus" size={14} /> Add advice</button>
+              </div>
+            </div>
+          </div>
+          <div className="field" style={{ marginBottom: 0, marginTop: 16 }}>
+            <span className="lbl">Tests Advised</span>
+            <div className="grid-12" style={{ gap: 12 }}>
+              {tests.map((t, idx) => (
+                <div key={idx} className="span-6 hstack-8">
+                  <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent)', minWidth: 18 }}>{String(idx + 1).padStart(2, '0')}</span>
+                  <input className="input" style={{ flex: 1, padding: '8px 12px' }} placeholder="e.g. Thyroid profile (T3, T4, TSH)" value={t}
+                    onChange={e => setTests(prev => prev.map((x, i) => (i === idx ? e.target.value : x)))} />
+                  {tests.length > 1 && (
+                    <button type="button" className="btn sm ghost" style={{ padding: '0 8px', height: 36 }}
+                      onClick={() => setTests(prev => prev.filter((_, i) => i !== idx))}><Icon name="x" size={14} /></button>
+                  )}
+                </div>
+              ))}
+              <div className="span-6 hstack-8">
+                <button type="button" className="btn sm ghost" onClick={() => setTests(prev => [...prev, ''])}>
+                  <Icon name="plus" size={14} /> Add test</button>
               </div>
             </div>
           </div>
@@ -6623,6 +6650,13 @@ function OrderCreate({ context = {}, setRoute, me = null }) {
           const PAYMENT_GATEWAY_COD = 'Cash on Delivery (COD)';
           const isPrepaid = pay === "Prepaid";
           const d = draftRes;
+          // Shopify refuses ANY extra discount on a line already covered by an order-wide
+          // discount ("The order has a discount which prevents applying additional discounts
+          // to this line item"). So when partial pay / a code / a custom amount is on the order,
+          // the order edit below can never add the product discounts: #2238 went out Rs.100
+          // over this way. In that case the product discount is baked into the line price
+          // instead, and named in a line property so the order still says why it is cheaper.
+          const hasOrderDiscount = discount > 0 || (d.applied_discount && parseFloat(d.applied_discount.amount) > 0);
           const orderPayload = {
             order: {
               // Build line items at their FULL unit price. Per-line discounts are applied
@@ -6638,7 +6672,16 @@ function OrderCreate({ context = {}, setRoute, me = null }) {
               // Do NOT bake the discount into `price` again while the order edit runs, or the
               // line would be discounted twice.
               line_items: items.map(item => {
-                const li = { quantity: item.qty, price: Number(item.price || 0).toFixed(2) };
+                const net = getDiscountedPrice(item);
+                const bake = hasOrderDiscount && item.price - net > 0.005;
+                const li = { quantity: item.qty, price: Number((bake ? net : item.price) || 0).toFixed(2) };
+                if (bake) {
+                  const dv = parseFloat(item.discountValue) || 0;
+                  li.properties = [{
+                    name: 'Discount',
+                    value: `${item.discountReason || 'Discount'} ${item.discountType === 'percentage' ? `-${dv}%` : `-Rs.${dv}`} (MRP Rs.${Number(item.price).toFixed(2)})`,
+                  }];
+                }
                 if (item.isCustom) {
                   // Custom lines carry their own identity and shipping/tax facts — there is no
                   // variant behind them to supply any of it.
@@ -6696,7 +6739,8 @@ function OrderCreate({ context = {}, setRoute, me = null }) {
           // What the order edit below will take off, line by line. The order is posted at full
           // price and only reaches the draft's total once these are applied, so every check
           // from here on has to include them.
-          const lineDiscounts = items
+          // Empty when they were baked into the line prices above (order-wide discount present).
+          const lineDiscounts = hasOrderDiscount ? [] : items
             .map(item => ({ item, off: (item.price - getDiscountedPrice(item)) * item.qty }))
             .filter(x => x.off > 0.005);
           const lineDiscountTotal = lineDiscounts.reduce((s, x) => s + x.off, 0);
@@ -6746,7 +6790,10 @@ function OrderCreate({ context = {}, setRoute, me = null }) {
                   `${sample.item.name}: Rs.${(sample.item.price * sample.item.qty).toFixed(2)} listed, Rs.${sample.off.toFixed(2)} discounted`);
               }
             } else {
-              step('Per-line discounts (order edit)', true, 'none on this cart — the order edit is skipped');
+              const baked = orderPayload.order.line_items.filter(x => x.properties);
+              step('Per-line discounts (order edit)', true, baked.length
+                ? `baked into the line price (order has an order-wide discount): ${baked.map(x => x.properties[0].value).join(', ')}`
+                : 'none on this cart — the order edit is skipped');
             }
             throw new Error('__test_abort__');
           }

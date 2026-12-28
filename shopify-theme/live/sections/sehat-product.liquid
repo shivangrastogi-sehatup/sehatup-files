@@ -28,6 +28,10 @@
     render 'sehat-facts', handle: product.handle, field: 'ingredients'
   endcapture
   assign fact_ingredients = fact_ingredients | strip
+  capture fact_other
+    render 'sehat-facts', handle: product.handle, field: 'other'
+  endcapture
+  assign fact_other = fact_other | strip
   assign tone = 'all'
   assign hay = product.title | append: ' ' | append: product.type | downcase
   for c in product.collections
@@ -516,7 +520,7 @@
       </ul>
 
       {%- if fact_ingredients != '' -%}
-        <p class="sp__ingr"><b>Key ingredients</b>{{ fact_ingredients | split: ',' | join: ', ' }}</p>
+        <p class="sp__ingr"><b>Key ingredients</b>{{ fact_ingredients | split: ',' | join: ', ' }}{% if fact_other != '' %}<br>Other ingredients: {{ fact_other | split: ',' | join: ', ' }}{% endif %}</p>
       {%- endif -%}
 
       {%- comment -%}

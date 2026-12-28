@@ -1,3 +1,6 @@
+// One set of risk bands for everything: the risk label, report title and text, products and timeline.
+const quizRiskBand = (score) => (score <= 30 ? 'critical' : score <= 60 ? 'high' : score <= 84 ? 'moderate' : 'low');
+
 const questionnaireConfig = {
     uiStrings: {
         en: {
@@ -5,6 +8,7 @@ const questionnaireConfig = {
             "welcome-title": "Welcome to the Men’s Weight & Metabolic Quiz!",
             "step-3-title": "Enter your body measurements for personalized health metrics.",
             "category": "Men's Weight Management",
+            "exit-rest": "most people never lose the weight.",
             "label-height": "Height (in cm):",
             "label-current-weight": "Current Weight (in kg):",
             "label-target-weight": "Target Weight (in kg):",
@@ -14,6 +18,7 @@ const questionnaireConfig = {
             "welcome-title": "पुरुष वज़न और मेटाबॉलिज़्म प्रश्नोत्तरी में आपका स्वागत है!",
             "step-3-title": "व्यक्तिगत स्वास्थ्य आंकड़ों के लिए अपने शरीर की माप दर्ज करें।",
             "category": "पुरुष वज़न प्रबंधन",
+            "exit-rest": "ज़्यादातर लोगों का वज़न कम नहीं हो पाता।",
             "label-height": "लंबाई (सेमी में):",
             "label-current-weight": "वर्तमान वज़न (किग्रा में):",
             "label-target-weight": "लक्ष्य वज़न (किग्रा में):",
@@ -128,13 +133,13 @@ const questionnaireConfig = {
       question: "How many hours do you sleep daily?",
       options: [{
         text: "Less than 5 hours",
-        score: 1
-      }, {
-        text: "5-6 hours",
         score: 10
       }, {
-        text: "7-8 hours",
+        text: "5-6 hours",
         score: 6
+      }, {
+        text: "7-8 hours",
+        score: 1
       }, {
         text: "More than 8 hours",
         score: 3
@@ -406,7 +411,7 @@ const questionnaireConfig = {
     },
   },
   healthTimelineData: {
-    "<25": {
+    "critical": {
       "erectile dysfunction": [{
         month: "Month 1",
         timelineDesc: "May feel lighter, mild boost in stamina"
@@ -468,7 +473,7 @@ const questionnaireConfig = {
         timelineDesc: "Significant fat loss, hormone balance, stamina boost"
       }]
     },
-    "25-60": {
+    "high": {
       "erectile dysfunction": [{
         month: "Month 1",
         timelineDesc: "Less dependency on stimulants, mood uplift"
@@ -530,7 +535,7 @@ const questionnaireConfig = {
         timelineDesc: "Fat loss more sustainable, better energy and control"
       }]
     },
-    "61-80": {
+    "moderate": {
       "erectile dysfunction": [{
         month: "Month 1",
         timelineDesc: "More energetic mornings, better focus"
@@ -592,7 +597,7 @@ const questionnaireConfig = {
         timelineDesc: "Non-rebound fat loss and improved metabolic confidence"
       }]
     },
-    "81+": {
+    "low": {
       "erectile dysfunction": [{
         month: "Month 1",
         timelineDesc: "Feeling in control, consistent energy"
@@ -664,12 +669,7 @@ const questionnaireConfig = {
     "family history of obesity or metabolic disorders": ["Avoid long gaps between meals and late dinners.", "Focus on homemade, low-oil meals with balanced portions.", "Stay active throughout the day, not just during workouts.", "Limit sugar, refined carbs, and processed snacks.",],
     "digestive issues (ibs, acidity, constipation)": ["Eat slowly and chew food thoroughly.", "Avoid spicy, oily, and very cold or hot foods.", "Use soaked raisins, jeera/ajwain water for gut support.", "Walk after meals to ease digestion and reduce bloating.",],
   },
-  getRiskType: (healthScore) => {
-    if (healthScore <= 30) return "Critical Risk";
-    if (healthScore > 30 && healthScore <= 60) return "High Risk";
-    if (healthScore > 60 && healthScore <= 84) return "Moderate Risk";
-    return "Low Risk";
-  },
+  getRiskType: (healthScore) => ({ critical: "Critical Risk", high: "High Risk", moderate: "Moderate Risk", low: "Low Risk" })[quizRiskBand(healthScore)],
   calculateScore: (allAnswers, userInfo, config) => {
     let totalQuestionScore = 0;
     let maxPossibleQuestionScore = 0;
@@ -707,133 +707,53 @@ const questionnaireConfig = {
     return Math.max(0, Math.min(100, Math.round(healthScore)));
   },
   productRules: (score, allAnswers, productDatabase, userInfo, config) => {
-    const answers = allAnswers;
+    const medical = (allAnswers.medical || []).find(a => a.question.includes('Do you experience any of the following?'));
+    const medicalTexts = medical ? [].concat(medical.text) : [];
+    const hasThyroid = medicalTexts.some(t => String(t).toLowerCase().includes('thyroid'));
+
     const productNames = new Set();
-    const bmi = userInfo?.bmi || 22;
-
-    const getAnswerTexts = (groupKey, questionText) => {
-      const answerObj = answers[groupKey]?.find(a =>
-        a.question.toLowerCase().includes(questionText.toLowerCase())
-      );
-      if (!answerObj) return [];
-      return Array.isArray(answerObj.text) ?
-        answerObj.text :
-        [answerObj.text];
-    };
-
-    const checkAnswerIncludes = (groupKey, searchText) => {
-      return answers[groupKey]?.some(a =>
-        Array.isArray(a.text) ?
-          a.text.some(t =>
-            String(t).toLowerCase().includes(searchText.toLowerCase())
-          ) :
-          String(a.text).toLowerCase().includes(searchText.toLowerCase())
-      ) || false;
-    };
-
-    const medicalConditions = getAnswerTexts(
-      'medical',
-      'Do you experience any of the following?'
-    );
-
-    const barrierAnswers = getAnswerTexts(
-      'medical',
-      'What do you consider some of your barriers'
-    );
-
-    const stressAnswer = getAnswerTexts(
-      'medical',
-      'How often do you feel stressed?'
-    );
-
-    const hasThyroid = medicalConditions.some(t =>
-      t.toLowerCase().includes('thyroid')
-    );
-
-    const hasFatigue = barrierAnswers.some(t =>
-      t.toLowerCase().includes('fatigue')
-    );
-
-    const hasStress =
-      stressAnswer.includes('Often') ||
-      stressAnswer.includes('Always');
-
-    const hasLowEnergy = hasFatigue || hasStress;
-
-    const isHighBMI = bmi >= 30;
-
-    const isObeseLifestyle =
-      checkAnswerIncludes('lifestyle', 'Obese class 2') ||
-      checkAnswerIncludes('lifestyle', 'Obese class 3');
-
-    const hasBellyFatRisk = isHighBMI || isObeseLifestyle;
-
-    if (score < 25) {
+    const band = quizRiskBand(score);
+    if (band === 'critical') {
       productNames.add('ORLISTAT');
-      productNames.add('IGNITE');
-      productNames.add('METABOLIC_MULTI');
       productNames.add('SLIMTOX_RELAX_TEA');
     }
-    else if (score >= 25 && score <= 60) {
-      productNames.add('IGNITE');
+    else if (band === 'high') {
       productNames.add('GARCINIA');
       productNames.add('SLIMTOX_RELAX_TEA');
-      if (hasThyroid) {
-        productNames.add('THYROIDINUM');
-      }
-      productNames.add('METABOLIC_MULTI');
+      if (hasThyroid) productNames.add('THYROIDINUM');
       productNames.add('ORLISTAT');
     }
-    else if (score >= 61 && score <= 80) {
+    else if (band === 'moderate') {
       productNames.add('GARCINIA');
       productNames.add('SLIMTOX_RELAX_TEA');
-      productNames.add('METABOLIC_MULTI');
-      if (hasBellyFatRisk || hasLowEnergy) {
-        productNames.add('IGNITE');
-      }
       productNames.add('ORLISTAT');
     }
     else {
       productNames.add('SLIMTOX_RELAX_TEA');
-      if (hasLowEnergy) {
-        productNames.add('METABOLIC_MULTI');
-      }
     }
 
     return [...productNames]
-      .map(key => {
-        const product = productDatabase[key];
-        if (product && product.active === true) {
-          return product;
-        }
-        return null;
-      })
-      .filter(Boolean);
+      .map(key => productDatabase[key])
+      .filter(product => product && product.active === true);
   },
   resultRules: (score, allAnswers, config, userInfo) => {
-    const getScoreBracket = (s) => {
-      if (s < 25) return '<25';
-      if (s <= 60) return '25-60';
-      if (s <= 80) return '61-80';
-      return '81+';
-    };
     const getAnswerArray = (groupKey, questionIndex) => {
       const answer = (allAnswers[groupKey] || [])[questionIndex];
       if (!answer) return [];
       return Array.isArray(answer.text) ? answer.text : [answer.text];
     };
-    const bracket = getScoreBracket(score);
+    const bracket = quizRiskBand(score);
     const bmi = userInfo?.bmi || 22;
     const weightGoal = (userInfo?.currentWeight && userInfo?.targetWeight) ? userInfo.currentWeight - userInfo.targetWeight : 0;
     let baseIssue = '';
-    if (score < 25) baseIssue = 'Critical Metabolic Dysfunction & Weight Risk';
-    else if (score <= 60) baseIssue = 'High Weight Management Risk (Hormonal Factors)';
-    else if (score <= 80) baseIssue = 'Moderate Lifestyle Risk (Diet & Activity)';
+    if (bracket === 'critical') baseIssue = 'Critical Metabolic Dysfunction & Weight Risk';
+    else if (bracket === 'high') baseIssue = 'High Weight Management Risk (Hormonal Factors)';
+    else if (bracket === 'moderate') baseIssue = 'Moderate Lifestyle Risk (Diet & Activity)';
     else baseIssue = 'Good Metabolic Health';
     let baseText = '';
-    if (score < 25) baseText = 'Your BMI ({bmi}) indicates **{bmiClass}**, combined with severe metabolic and hormonal issues. Urgent intervention is needed to achieve your {goal} kg goal.';
-    else if (score <= 60) baseText = 'Your BMI ({bmi}) suggests **Overweight** status. The weight gain is likely driven by underlying hormonal and thyroid issues and stress.';
-    else if (score <= 80) baseText = 'You have moderate risk for lifestyle-related weight gain (BMI {bmi}). Focus is needed on exercise, sleep, and managing dietary indiscretions.';
+    if (bracket === 'critical') baseText = 'Your BMI ({bmi}) indicates **{bmiClass}**, combined with severe metabolic and hormonal issues. Urgent intervention is needed to achieve your {goal} kg goal.';
+    else if (bracket === 'high') baseText = 'Your BMI ({bmi}) suggests **Overweight** status. The weight gain is likely driven by underlying hormonal and thyroid issues and stress.';
+    else if (bracket === 'moderate') baseText = 'You have moderate risk for lifestyle-related weight gain (BMI {bmi}). Focus is needed on exercise, sleep, and managing dietary indiscretions.';
     else baseText = 'Your metabolic health is good (BMI {bmi}). Minor weight correction can be achieved through small lifestyle improvements.';
     const conditionVars = {
       bmi: bmi.toFixed(1),
