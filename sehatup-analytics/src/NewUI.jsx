@@ -5143,7 +5143,7 @@ function PrescriptionComposer({ customer, prefillOverride, onPrefillConsumed }) 
 
   const toggleProduct = (product, variant) => {
     const vid = variant ? variant.id : null;
-    const existingIdx = items.findIndex(it => it.variantId === vid && it.productId === product.id);
+    const existingIdx = items.findIndex(it => String(it.productId) === String(product.id));
 
     if (existingIdx >= 0) {
       setItems(prev => prev.filter((_, i) => i !== existingIdx));
@@ -5557,32 +5557,15 @@ function PrescriptionComposer({ customer, prefillOverride, onPrefillConsumed }) 
 
           {searchResults.length > 0 && (
             <div className="card shadow" style={{ position: 'absolute', top: '100%', left: 0, right: 0, marginTop: 4, maxHeight: 300, overflowY: 'auto', padding: 0 }}>
-              {searchResults.map(product => {
-                const isSingleVariant = product.variants.length === 1 && product.variants[0].title === "Default Title";
-                if (isSingleVariant) {
-                  return (
-                    <label key={product.id} className="hstack-12 clickable" style={{ padding: "10px 12px", borderBottom: "1px solid var(--border)", cursor: "pointer" }}>
-                      <input type="checkbox" checked={items.some(it => it.productId === product.id && it.variantId === product.variants[0].id)} onChange={() => toggleProduct(product, product.variants[0])} style={{ width: 16, height: 16, accentColor: 'var(--accent)' }} />
-                      {product.image ? <img src={product.image} alt="" style={{ width: 32, height: 32, objectFit: "cover", borderRadius: 6, border: "1px solid var(--border)" }} /> : <Icon name="pill" size={18} />}
-                      <span className="fw5">{product.title}</span>
-                    </label>
-                  );
-                }
-                return (
-                  <div key={product.id} className="col" style={{ borderBottom: "1px solid var(--border)", padding: "8px 0" }}>
-                    <div className="hstack-12" style={{ padding: "4px 12px" }}>
-                      {product.image ? <img src={product.image} alt="" style={{ width: 24, height: 24, objectFit: "cover", borderRadius: 4, border: "1px solid var(--border)" }} /> : <Icon name="pill" size={14} />}
-                      <span className="fw6" style={{ fontSize: 13 }}>{product.title}</span>
-                    </div>
-                    {product.variants.map(variant => (
-                      <label key={variant.id} className="hstack-12 clickable" style={{ padding: "8px 12px 8px 48px", cursor: "pointer" }}>
-                        <input type="checkbox" checked={items.some(it => it.variantId === variant.id)} onChange={() => toggleProduct(product, variant)} style={{ width: 16, height: 16, accentColor: 'var(--accent)' }} />
-                        <span style={{ fontSize: 13 }}>{variant.title}</span>
-                      </label>
-                    ))}
-                  </div>
-                );
-              })}
+              {searchResults.map(product => (
+                // Prescriptions are per product, not per pack: one row each. Picking it uses the
+                // pack that has saved dosage defaults, else the first pack.
+                <label key={product.id} className="hstack-12 clickable" style={{ padding: "10px 12px", borderBottom: "1px solid var(--border)", cursor: "pointer" }}>
+                  <input type="checkbox" checked={items.some(it => String(it.productId) === String(product.id))} onChange={() => toggleProduct(product, product.variants.find(v => medCatalog[`${product.id}_${v.id}`]) || product.variants[0])} style={{ width: 16, height: 16, accentColor: 'var(--accent)' }} />
+                  {product.image ? <img src={product.image} alt="" style={{ width: 32, height: 32, objectFit: "cover", borderRadius: 6, border: "1px solid var(--border)" }} /> : <Icon name="pill" size={18} />}
+                  <span className="fw5">{rxProductName(product.title)}</span>
+                </label>
+              ))}
             </div>
           )}
         </div>
