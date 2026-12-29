@@ -4910,8 +4910,58 @@ const DIET_TEMPLATES = {
   general_pcod_pcos: { label: "PCOD – General (Irregular Periods)", advice: [] },
 };
 
+// A prescription prints the PRODUCT name only, never the pack: Shopify's pack titles carry
+// prices ("Boldup – 100 mg - Pack of 2 @490"). Marketing tails after " | ", a trailing
+// "- sehatUP" and long taglines in brackets are dropped; short brackets
+// ("Intimate Foam Wash", "Trial Pack") stay because they say what the product is.
+const rxProductName = (title = '') => String(title)
+  .split(' | ')[0]
+  .replace(/\s*[-|]\s*sehatup\s*$/i, '')
+  .replace(/\s*\(([^)]*)\)/g, (m, inner) => (inner.trim().split(/\s+/).length > 3 ? '' : ` (${inner.trim()})`))
+  .replace(/\s*–\s*/g, ' ')
+  .replace(/\s+/g, ' ')
+  .trim();
+
+// Live Shopify catalogue, fetched once per page load: every name a product has been saved
+// under ("Title", "Title - Pack of 2 @490") -> its clean prescription name. This is what
+// maps names from older prescriptions and from the quiz onto the live product.
+let liveRxNamesPromise = null;
+const loadLiveRxNames = () => {
+  if (liveRxNamesPromise) return liveRxNamesPromise;
+  liveRxNamesPromise = (async () => {
+    const map = new Map();
+    let cursor = null;
+    for (let page = 0; page < 20; page++) {
+      const afterArg = cursor ? `, after: "${cursor}"` : '';
+      const res = await fetch('/shopify-v2/graphql.json', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: `{ products(first: 250${afterArg}, query: "status:active") {
+          pageInfo { hasNextPage endCursor } nodes { title variants(first: 100) { nodes { title } } } } }` }),
+      });
+      const conn = (await res.json())?.data?.products;
+      if (!conn) throw new Error('product list failed');
+      for (const p of conn.nodes) {
+        const clean = rxProductName(p.title);
+        map.set(p.title.toLowerCase().trim(), clean);
+        for (const v of p.variants.nodes) map.set(`${p.title} - ${v.title}`.toLowerCase().trim(), clean);
+      }
+      if (!conn.pageInfo.hasNextPage) break;
+      cursor = conn.pageInfo.endCursor;
+    }
+    return map;
+  })().catch(e => { liveRxNamesPromise = null; console.warn('[Rx] live product names failed', e.message); return new Map(); });
+  return liveRxNamesPromise;
+};
+
+// Saved name -> prescription name. Unknown names (product no longer live) lose any
+// " - Pack of N ..." tail and are cleaned the same way.
+const toRxName = (name, liveMap) => liveMap?.get(String(name || '').toLowerCase().trim())
+  || rxProductName(String(name || '').replace(/\s*-\s*pack of\s*\d+.*$/i, ''));
+
 function PrescriptionComposer({ customer, prefillOverride, onPrefillConsumed }) {
   const { hasPermission } = usePermissions();
+  const [liveRxNames, setLiveRxNames] = useStateD(null);
+  React.useEffect(() => { loadLiveRxNames().then(setLiveRxNames); }, []);
   const canSign = hasPermission('can_generate_prescription');
   const [patientName, setPatientName] = useStateD(customer?.name || "");
   const [patientGender, setPatientGender] = useStateD(customer?.gender || "Not Selected");
@@ -5100,7 +5150,7 @@ function PrescriptionComposer({ customer, prefillOverride, onPrefillConsumed }) 
     } else {
       const catalogEntry = autofillEnabled ? (medCatalog[`${product.id}_${vid}`] || null) : null;
       setItems(prev => [...prev, {
-        name: variant && variant.title !== "Default Title" ? `${product.title} - ${variant.title}` : product.title,
+        name: rxProductName(product.title),
         productId: product.id,
         variantId: vid,
         image: product.image,
@@ -5227,6 +5277,7 @@ function PrescriptionComposer({ customer, prefillOverride, onPrefillConsumed }) 
           }
           return {
             ...it,
+            name: toRxName(it.name, liveRxNames),
             frequency,
             duration: `${it.durationUnit === 'sos' ? 'SOS (as needed)' : `${it.durationValue || 1} ${it.durationUnit || 'month'}${(it.durationValue || 1) > 1 ? 's' : ''}`}`,
             type: it.detailsHeader?.split('|')?.[0]?.trim() || 'TABLET',
@@ -5550,7 +5601,7 @@ function PrescriptionComposer({ customer, prefillOverride, onPrefillConsumed }) 
                   ) : (
                     <div className="avatar sm" style={{ background: "var(--accent-soft)", color: "var(--accent-ink)" }}>{i + 1}</div>
                   )}
-                  <div className="fw5">{it.name}</div>
+                  <div className="fw5">{toRxName(it.name, liveRxNames)}</div>
                 </div>
                 <span className="spacer" />
                 <input type="number" min="1" className="input num" style={{ width: 60, height: 32, padding: "0 8px", textAlign: "center", marginRight: 8, fontSize: 13, background: 'var(--bg)', borderColor: 'var(--border)' }} value={it.qty || 1} onChange={e => {
