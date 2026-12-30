@@ -4,6 +4,16 @@ class QuestionnaireEngine {
     // Re-measure if the GIF in loader-overlay.liquid is ever swapped.
     static GIF_LOOP_MS = 5010;
 
+    // DPDP notice + consent, shown as a tickbox in the language popup and on the
+    // welcome screen (whichever the visitor reaches first). Bump CONSENT_VERSION
+    // whenever the wording changes: each record stores the version it agreed to.
+    // Draft wording until the lawyer approves the privacy policy.
+    static CONSENT_VERSION = '2026-12-29';
+    static CONSENT_TEXT = {
+        en: 'I agree that sehatUP may save my answers as I go (even if I do not finish), that its doctors and care team may use them to advise me, and that sehatUP may contact me by call or WhatsApp. I&nbsp;am&nbsp;18&nbsp;or&nbsp;older. <a href="/policies/privacy-policy" target="_blank" rel="noopener">Privacy Policy</a>',
+        hi: 'मैं सहमत हूँ कि sehatUP मेरे जवाब भरते समय सेव कर सकता है (भले ही मैं पूरा न करूँ), उसके डॉक्टर और केयर टीम मुझे सलाह देने के लिए इनका उपयोग कर सकते हैं, और sehatUP मुझसे कॉल या WhatsApp पर संपर्क कर सकता है। मेरी उम्र 18 वर्ष या उससे अधिक है। <a href="/policies/privacy-policy" target="_blank" rel="noopener">प्राइवेसी पॉलिसी</a>'
+    };
+
     constructor(config) {
         this.config = config;
         this.version = "3.7.0"; // Loader-stuck fixes: finishQuestionnaire watchdog, persistData await, modal-await, switchForm lang fix
@@ -107,6 +117,8 @@ class QuestionnaireEngine {
                 'welcome-point-1': "Takes just a few minutes",
                 'welcome-point-2': "100% private and secure",
                 'welcome-point-3': "You must be 18 or older to participate",
+                'consent-label': QuestionnaireEngine.CONSENT_TEXT.en,
+                'consent-error': "Please tick this box to continue.",
                 'btn-start': "Start Questionnaire",
                 'btn-prev-report': "Show Previous Report",
                 'personal-info-title': "Tell us a bit about yourself to personalize your experience.",
@@ -200,6 +212,8 @@ class QuestionnaireEngine {
                 'welcome-point-1': "इसमें केवल कुछ मिनट लगते हैं",
                 'welcome-point-2': "100% निजी और सुरक्षित",
                 'welcome-point-3': "भाग लेने के लिए आपकी आयु 18 वर्ष या उससे अधिक होनी चाहिए",
+                'consent-label': QuestionnaireEngine.CONSENT_TEXT.hi,
+                'consent-error': "आगे बढ़ने के लिए कृपया इस बॉक्स पर टिक करें।",
                 'btn-start': "प्रश्नावली शुरू करें",
                 'btn-prev-report': "पिछली रिपोर्ट दिखाएं",
                 'personal-info-title': "अपने अनुभव को व्यक्तिगत बनाने के लिए हमें अपने बारे में थोड़ा बताएं।",
@@ -432,11 +446,23 @@ class QuestionnaireEngine {
         } else if (action === 'prev') {
             this.showStep(parseInt(target.dataset.step, 10));
         } else if (action === 'start') {
+            // DPDP: no answers are collected until consent is on record.
+            if (!this.readConsent()) {
+                const box = document.getElementById('su-consent-welcome');
+                if (!box || !box.checked) {
+                    const wrap = box && box.closest('.su-consent-wrap');
+                    if (wrap) wrap.classList.add('has-error');
+                    if (box) box.focus();
+                    return;
+                }
+                this.recordConsent('welcome');
+            }
             // Starting fresh must not throw away the name, phone and record the popup just saved.
             const lead = this.readLead();
             let leadOnly = null;
             try { leadOnly = localStorage.getItem(this.leadOnlyKey()); } catch (e) { /* private mode */ }
             this.resetState();
+            this.state.consent = this.readConsent();
             if (lead) {
                 this.state.partialDocId = lead.docId;
                 this.state.userInfo = { name: lead.name, phone: lead.phone };
@@ -642,7 +668,22 @@ class QuestionnaireEngine {
             '@media (max-width:560px){.su-lang-toggle{top:8px;right:10px}',
             '.su-lang-toggle .lang-btn{padding:5px 11px;font-size:12px}}',
             '@media (prefers-reduced-motion:reduce){.su-lang-toggle .lang-btn,.su-lang-opts button{transition:none}',
-            '.su-lang-modal,.su-lang-card,.su-lang-modal--out,.su-lang-modal--out .su-lang-card{animation:none}}'
+            '.su-lang-modal,.su-lang-card,.su-lang-modal--out,.su-lang-modal--out .su-lang-card{animation:none}}',
+            // DPDP consent tickbox (popup + welcome screen)
+            '.su-consent-wrap{margin:0 0 12px;text-align:left}',
+            '#step-1 .su-consent-wrap{margin:18px 0 0;max-width:620px}',
+            '.su-consent{display:flex;gap:10px;align-items:flex-start;margin:0;font-size:12px;font-weight:400;line-height:1.55;letter-spacing:normal;color:#6b7280;cursor:pointer}',
+            // Drawn by hand so it matches the inputs: hairline border, brand red + white tick when ticked.
+            '.su-consent input{-webkit-appearance:none;appearance:none;flex:none;width:18px;height:18px;margin:1px 0 0;border:1px solid #d1d5db;border-radius:5px;',
+            'background:#fff center/12px 12px no-repeat;cursor:pointer;transition:background-color .15s,border-color .15s}',
+            '.su-consent input:hover{border-color:#9ca3af}',
+            '.su-consent input:checked{border-color:#ee204a;background-color:#ee204a;background-image:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 12 12\'%3E%3Cpath d=\'M2.5 6.2l2.3 2.3 4.7-4.9\' fill=\'none\' stroke=\'%23fff\' stroke-width=\'1.8\' stroke-linecap=\'round\' stroke-linejoin=\'round\'/%3E%3C/svg%3E")}',
+            '.su-consent input:focus-visible{outline:2px solid #ee204a;outline-offset:2px}',
+            '.su-consent a{color:#111827;text-decoration:underline;text-underline-offset:2px;white-space:nowrap}',
+            '.su-consent-hi{display:block;margin-top:4px}',
+            '.su-consent-err{display:none;margin:4px 0 0 28px;font-size:12px;line-height:1.4;color:#dc2626}',
+            '.su-consent-wrap.has-error .su-consent-err{display:block}',
+            '.su-consent-wrap.has-error input{border-color:#dc2626;box-shadow:0 0 0 3px rgba(220,38,38,.14)}'
         ].join('');
         document.head.appendChild(st);
     }
@@ -713,6 +754,49 @@ class QuestionnaireEngine {
         } catch (e) { /* private mode */ }
     }
 
+    /* ---- DPDP consent ---------------------------------------------------------------
+       Asked once per questionnaire per browser. Kept in localStorage and on this.state, so
+       persistData() copies it to the partial record and saveSubmission() to the final one. */
+    consentKey() { return 'su_consent_' + ((this.config && this.config.id) || 'default'); }
+
+    readConsent() {
+        if (this._consent) return this._consent;
+        try {
+            const c = JSON.parse(localStorage.getItem(this.consentKey()) || 'null');
+            return c && c.given ? c : null;
+        } catch (e) { return null; }
+    }
+
+    recordConsent(where, lang = this.currentLanguage) {
+        const c = {
+            given: true,
+            at: new Date().toISOString(),
+            version: QuestionnaireEngine.CONSENT_VERSION,
+            where: where,
+            language: lang,
+            text: QuestionnaireEngine.CONSENT_TEXT[lang] || QuestionnaireEngine.CONSENT_TEXT.en
+        };
+        this._consent = c;
+        this.state.consent = c;
+        try { localStorage.setItem(this.consentKey(), JSON.stringify(c)); } catch (e) { /* private mode */ }
+        return c;
+    }
+
+    // Tickbox under the welcome screen's Start button, for visitors who closed the
+    // language popup. Not drawn once consent is on record.
+    renderWelcomeConsent() {
+        const step1 = document.getElementById('step-1');
+        if (!step1 || step1.querySelector('.su-consent-wrap') || this.readConsent()) return;
+        const wrap = document.createElement('div');
+        wrap.className = 'su-consent-wrap';
+        wrap.innerHTML =
+            '<label class="su-consent"><input type="checkbox" id="su-consent-welcome">' +
+            '<span data-i18n="consent-label">' + QuestionnaireEngine.CONSENT_TEXT.en + '</span></label>' +
+            '<div class="su-consent-err" role="alert" data-i18n="consent-error">Please tick this box to continue.</div>';
+        wrap.querySelector('input').addEventListener('change', () => wrap.classList.remove('has-error'));
+        step1.appendChild(wrap);
+    }
+
     async saveLeadContact(name, phone) {
         // Visible to the rest of the flow straight away, even if the write below fails.
         this.state.userInfo = Object.assign({}, this.state.userInfo, { name, phone });
@@ -726,7 +810,7 @@ class QuestionnaireEngine {
         let created = false;
 
         if (docId) {
-            await col.doc(docId).set({ name, phone, userInfo: { name, phone }, lastUpdated: new Date() }, { merge: true });
+            await col.doc(docId).set({ name, phone, userInfo: { name, phone }, consent: this.readConsent(), lastUpdated: new Date() }, { merge: true });
         } else {
             const ref = col.doc();
             docId = ref.id;
@@ -743,6 +827,7 @@ class QuestionnaireEngine {
                 // flip to leadOnly:false / stage:'started' once they click Start Questionnaire.
                 leadOnly: true,
                 stage: 'popup',
+                consent: this.readConsent(),
                 createdAt: new Date(),
                 lastUpdated: new Date()
             });
@@ -766,7 +851,7 @@ class QuestionnaireEngine {
     markLeadStarted() {
         if (!this.db || !this.state.partialDocId) return;
         this.db.collection('partial_submissions').doc(this.state.partialDocId)
-            .set({ leadOnly: false, stage: 'started', startedAt: new Date(), lastUpdated: new Date() }, { merge: true })
+            .set({ leadOnly: false, stage: 'started', startedAt: new Date(), lastUpdated: new Date(), consent: this.state.consent || null }, { merge: true })
             .catch((err) => console.error('markLeadStarted failed:', err));
     }
 
@@ -810,6 +895,13 @@ class QuestionnaireEngine {
                   '<div class="su-lang-err" role="alert"></div>' +
                 '</div>' +
               '</div>' +
+              '<div class="su-consent-wrap" data-field="consent">' +
+                '<label class="su-consent"><input type="checkbox" id="su-lead-consent">' +
+                  '<span>' + QuestionnaireEngine.CONSENT_TEXT.en +
+                  '<span class="su-consent-hi" lang="hi">' + QuestionnaireEngine.CONSENT_TEXT.hi + '</span></span>' +
+                '</label>' +
+                '<div class="su-consent-err" role="alert">Please tick this box to continue. / आगे बढ़ने के लिए कृपया इस बॉक्स पर टिक करें।</div>' +
+              '</div>' +
               '<div class="su-lang-pick">Now tap your language <span lang="hi">/ अब अपनी भाषा चुनें</span></div>' +
               '<div class="su-lang-opts">' +
                 '<button type="button" data-pick="en"><span class="big">English</span><span class="small">Continue in English</span></button>' +
@@ -825,6 +917,9 @@ class QuestionnaireEngine {
             if (d.length > 10 && d.indexOf('91') === 0) d = d.slice(2);
             else if (d.length > 10 && d.charAt(0) === '0') d = d.slice(1);
             phoneInput.value = d.slice(0, 10);
+        });
+        modal.querySelector('#su-lead-consent').addEventListener('change', (e) => {
+            e.target.closest('.su-consent-wrap').classList.remove('has-error');
         });
         [nameInput, phoneInput].forEach((inp) => inp.addEventListener('input', () => {
             inp.closest('.su-lang-field').classList.remove('has-error');
@@ -869,10 +964,16 @@ class QuestionnaireEngine {
             const phoneOk = /^\d{10}$/.test(phone);
             if (!nameOk) showFieldError('name', 'Please enter your name. / कृपया अपना नाम दर्ज करें।');
             if (!phoneOk) showFieldError('phone', 'Enter a valid 10-digit mobile number. / सही 10 अंकों का मोबाइल नंबर दर्ज करें।');
-            if (!nameOk || !phoneOk) {
-                (nameOk ? phoneInput : nameInput).focus();
+            const consentBox = modal.querySelector('#su-lead-consent');
+            if (!consentBox.checked) modal.querySelector('[data-field="consent"]').classList.add('has-error');
+            if (!nameOk || !phoneOk || !consentBox.checked) {
+                (!nameOk ? nameInput : !phoneOk ? phoneInput : consentBox).focus();
                 return;
             }
+            // Before the save below, which writes it onto the record.
+            this.recordConsent('language_popup', lang);
+            const welcomeBox = document.querySelector('#step-1 .su-consent-wrap');
+            if (welcomeBox) welcomeBox.remove();
 
             // Saved before the modal closes, but never allowed to trap the visitor: a slow or
             // failed write is logged and the questionnaire carries on (About You creates the
@@ -924,6 +1025,7 @@ class QuestionnaireEngine {
             // the same question at the same moment.
             this.showLanguagePicker();
         }
+        this.renderWelcomeConsent();
         this.updateStaticUI();
     }
 
@@ -1488,6 +1590,7 @@ class QuestionnaireEngine {
                     status: "incomplete",
                     reminderSent: false,
                     questionnaireId: this.config.id,
+                    consent: this.readConsent(),
                     createdAt: new Date(), 
                     lastUpdated: new Date()
                 });
@@ -1510,6 +1613,7 @@ class QuestionnaireEngine {
                     phone: phone,
                     leadOnly: false,
                     stage: 'started',
+                    consent: this.readConsent(),
                     lastUpdated: new Date()
                 }, { merge: true });
             } catch (err) {

@@ -902,6 +902,7 @@ const questionnaireConfig = {
       recommendedProducts: finalRecommendedProducts,
     };
     try {
+      data.consent = state.consent || null; // DPDP proof of consent
       const docRef = await db.collection('questionnaire_submissions').add(data);
 
       return docRef.id;

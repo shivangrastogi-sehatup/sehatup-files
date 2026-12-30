@@ -734,6 +734,7 @@ const questionnaireConfig = {
             },
         };
         try {
+            data.consent = state.consent || null; // DPDP proof of consent
             const docRef = await db.collection('questionnaire_submissions').add(data);
             console.log('Document written with ID: ', docRef.id);
             return docRef.id;
